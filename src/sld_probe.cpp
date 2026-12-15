@@ -131,15 +131,17 @@ bool probe(const fs::path &path, bool print_frames, int preview, bool with_shado
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
     const auto size = fs::file_size(path, ec);
-    if (ec || size < 16 || size > (1ull << 30)) return false;
+    constexpr std::uint64_t common_header_bytes=12;
+    if (ec || size < 14 || size > (1ull << 30)) return false;
     Reader r{std::ifstream(path, std::ios::binary), size};
     std::array<Byte, 16> b{};
-    if (!r.read(b.data(), b.size()) || b[0] != 'S' || b[1] != 'L' ||
+    if (!r.read(b.data(), common_header_bytes) || b[0] != 'S' || b[1] != 'L' ||
         b[2] != 'D' || b[3] != 'X' || u16(&b[4]) != 4) return false;
     const auto frames = u16(&b[6]);
     const auto frame_start=u16(&b[10]);
-    if (frame_start<16 || frame_start>size || !frames ||
-        frames>(size-frame_start)/12 || !r.skip(frame_start-16)) return false;
+    // A compact v4 header ends at byte 14; full/extended headers start at 16+.
+    if ((frame_start!=14 && frame_start<16) || frame_start>size || !frames ||
+        frames>(size-frame_start)/12 || !r.skip(frame_start-common_header_bytes)) return false;
     if (preview >= static_cast<int>(frames)) return false;
     Surface prior, current, prior_shadow, current_shadow, prior_team, current_team;
     std::uint64_t pixel_budget=256000000;

@@ -103,3 +103,11 @@ with tempfile.TemporaryDirectory() as d:
     pal.write_bytes(colors[:-1])
     got=subprocess.run([sys.argv[1],"--pam-team","0",str(pal),str(path)],capture_output=True)
     assert got.returncode==1 and not got.stdout
+
+    # Variant observed in building sprites: first frame at 14, not 16.
+    compact=struct.pack("<4s5H",b"SLDX",4,2,0,14,0)+good[16:]
+    found=run(compact)
+    assert found.returncode==0 and found.stdout==hit.stdout, found
+    starts_mid_header=compact[:10]+struct.pack("<H",13)+compact[12:]
+    assert run(starts_mid_header).returncode==1
+    assert run(compact[:13]).returncode==1

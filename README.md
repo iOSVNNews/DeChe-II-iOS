@@ -85,3 +85,6 @@ với hình dựng của game PC. Màu theo phe được xem riêng bằng tùy 
 màu theo phe với bảng RGB 256 màu tự cung cấp (768 byte, mỗi màu R/G/B).
 Chỉ pixel được đánh dấu trong lớp màu theo phe mới đổi; màu gốc và bóng
 giữ riêng. Chưa đọc bảng màu gốc từ game hay gán phe trong trận.
+
+Bộ đọc nhận cả hai dạng header v4 đã quan sát được, gồm dạng ngắn 14 byte
+ở một số công trình và dạng 16 byte quen thuộc ở nhiều đơn vị.
