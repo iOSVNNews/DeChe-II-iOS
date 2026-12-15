@@ -61,12 +61,26 @@ void decode_bc1(const Byte *block, Pixel *out, unsigned stride) {
         out[y*stride+x]=p[selectors&3]; selectors>>=2;
     }
 }
+// BC4 stores opacity for the preview's black shadow layer.
+void decode_shadow(const Byte *block, Pixel *out, unsigned stride) {
+    const unsigned a=block[0], b=block[1];
+    std::array<unsigned,8> alpha{a,b};
+    const unsigned steps=a>b ? 7 : 5;
+    for (unsigned i=1;i<steps;++i) alpha[i+1]=((steps-i)*a+i*b)/steps;
+    if (steps==5) alpha[7]=255;
+    std::uint64_t indices=0;
+    for (unsigned i=0;i<6;++i) indices|=std::uint64_t(block[i+2])<<(8*i);
+    for (unsigned y=0;y<4;++y) for (unsigned x=0;x<4;++x) {
+        out[y*stride+x]={0,0,0,Byte(alpha[indices&7])};
+        indices>>=3;
+    }
+}
 struct Surface {
     unsigned w=0, h=0, x0=0, y0=0, x1=0, y1=0;
     std::vector<Pixel> rgba;
 };
 bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit_reuse,
-                 const Surface &previous, Surface &out) {
+                 const Surface &previous, Surface &out, bool shadow) {
     if (b.size()<12 || !w || !h || w>4096 || h>4096) return false;
     const bool reuse=permit_reuse && (b[8]&0x80);
     if (reuse && previous.rgba.empty()) return false;
@@ -98,12 +112,14 @@ bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit
         if (count>total-pos || count>(b.size()-data)/8) return false;
         for (unsigned j=0;j<count;++j,++pos,data+=8) {
             const auto x=x0+4*(pos%cols), y=y0+4*(pos/cols);
-            decode_bc1(&b[data], &out.rgba[y*w+x], w);
+            auto *dst=&out.rgba[y*w+x];
+            if (shadow) decode_shadow(&b[data],dst,w);
+            else decode_bc1(&b[data],dst,w);
         }
     }
     return data==b.size();
 }
-bool probe(const fs::path &path, bool print_frames, int preview) {
+bool probe(const fs::path &path, bool print_frames, int preview, bool with_shadow) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
     const auto size = fs::file_size(path, ec);
@@ -117,9 +133,9 @@ bool probe(const fs::path &path, bool print_frames, int preview) {
     if (frame_start<16 || frame_start>size || !frames ||
         frames>(size-frame_start)/12 || !r.skip(frame_start-16)) return false;
     if (preview >= static_cast<int>(frames)) return false;
-    Surface prior, current;
+    Surface prior, current, prior_shadow, current_shadow;
     std::uint64_t pixel_budget=256000000;
-    bool target_rendered=false;
+    bool target_rendered=false, target_shadow=false;
     std::uint32_t layers = 0, max_width = 0, max_height = 0;
     for (std::uint32_t i = 0; i < frames; ++i) {
         if (!r.read(b.data(), 12)) return false;
@@ -136,7 +152,10 @@ bool probe(const fs::path &path, bool print_frames, int preview) {
             const std::uint64_t length = u32(b.data());
             if (length < 4) return false;
             const auto padded=(length+3)&~3ull;
-            if (preview>=static_cast<int>(i) && bit==1) {
+            if (preview>=static_cast<int>(i) && (bit==1 || (bit==2 && with_shadow))) {
+                const bool shadow=bit==2;
+                auto &previous=shadow ? prior_shadow : prior;
+                auto &next=shadow ? current_shadow : current;
                 const auto pixels=std::uint64_t(w)*h;
                 if (pixels>pixel_budget) return false;
                 pixel_budget-=pixels;
@@ -144,9 +163,12 @@ bool probe(const fs::path &path, bool print_frames, int preview) {
                 if (payload>(16ull<<20) || padded-4>r.length-r.offset) return false;
                 std::vector<Byte> data(static_cast<std::size_t>(payload));
                 if (!r.read(data.data(),data.size()) || !r.skip(padded-length) ||
-                    !render_main(data,w,h,frame_id!=0,prior,current)) return false;
-                std::swap(prior,current);
-                target_rendered=preview==static_cast<int>(i);
+                    !render_main(data,w,h,frame_id!=0,previous,next,shadow)) return false;
+                std::swap(previous,next);
+                if (preview==static_cast<int>(i)) {
+                    if (shadow) target_shadow=true;
+                    else target_rendered=true;
+                }
             } else if (!r.skip(padded-4)) return false;
             ++layers;
         }
@@ -162,7 +184,18 @@ bool probe(const fs::path &path, bool print_frames, int preview) {
 #endif
         std::cout << "P7\nWIDTH " << prior.w << "\nHEIGHT " << prior.h
                   << "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
-        for (const auto &p:prior.rgba) std::cout.write(reinterpret_cast<const char *>(p.data()),4);
+        if (target_shadow && prior_shadow.w==prior.w && prior_shadow.h==prior.h) {
+            for (std::size_t i=0;i<prior.rgba.size();++i) {
+                auto &p=prior.rgba[i];
+                const unsigned a=p[3], b=prior_shadow.rgba[i][3], behind=(255-a)*b;
+                const unsigned total=255*a+behind;
+                if (!total) continue;
+                for (unsigned c=0;c<3;++c) p[c]=Byte((255*a*p[c]+total/2)/total);
+                p[3]=Byte((total+127)/255);
+            }
+        }
+        static_assert(sizeof(Pixel)==4);
+        std::cout.write(reinterpret_cast<const char *>(prior.rgba.data()),prior.rgba.size()*4);
         return bool(std::cout);
     }
     std::cout << "version=4 frames=" << frames << " layers=" << layers
@@ -174,16 +207,17 @@ int main(int argc, char **argv) {
     const bool print_frames = argc == 3 && std::string_view(argv[1]) == "--frames";
     int preview=-1;
     bool preview_arg=false;
-    if (argc==4 && std::string_view(argv[1])=="--pam") {
+    const bool with_shadow=argc==4 && std::string_view(argv[1])=="--pam-shadow";
+    if (argc==4 && (with_shadow || std::string_view(argv[1])=="--pam")) {
         const std::string_view index(argv[2]);
         const auto result=std::from_chars(index.data(),index.data()+index.size(),preview);
         preview_arg=result.ec==std::errc{} && result.ptr==index.data()+index.size() && preview>=0;
     }
     if (argc != 2 && !print_frames && !preview_arg) {
-        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index] file.sld\n";
+        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index | --pam-shadow frame-index] file.sld\n";
         return 2;
     }
-    if (!probe(fs::u8path(argv[argc - 1]), print_frames, preview)) {
+    if (!probe(fs::u8path(argv[argc - 1]), print_frames, preview, with_shadow)) {
         std::cerr << "Unsupported or malformed SLD frame or layer\n";
         return 1;
     }

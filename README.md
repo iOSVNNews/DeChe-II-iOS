@@ -76,3 +76,7 @@ chưa dựng hình. Repo không kèm sprite gốc.
 lớp hình chính ở frame được chọn. Đọc lại các khung trước khi cần, kể cả
 khi vùng ảnh dịch chuyển. Chưa ghép bóng, lớp màu người chơi hay phát hoạt
 ảnh trong game.
+
+Dùng `--pam-shadow` thay cho `--pam` để kiểm tra bóng. Chế độ xem trước
+đặt bóng đen theo độ đậm BC4 bên dưới lớp hình chính, chưa đối chiếu màu bóng
+với hình dựng của game PC. Màu theo phe chưa được áp dụng.

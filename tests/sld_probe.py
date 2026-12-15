@@ -68,3 +68,20 @@ with tempfile.TemporaryDirectory() as d:
     assert not any(at(2))
     path.write_bytes(extended_header + delta + key + reset)
     assert subprocess.run([sys.argv[1], "--pam", "0", str(path)], capture_output=True).returncode == 1
+
+    # Opaque unit over the left block, BC4 opacity visible on the right.
+    def graphics(box, flags, command, block):
+        return layer(struct.pack("<4HBBH", *box, flags, 0, 1) + command + block)
+    shadow_header=struct.pack("<4s4HI", b"SLDX",4,2,0,16,0xff000000)
+    shadow_pixels=bytes((128,20))+b"\0"*6
+    first=frame(8,4,0,0,3,0)+graphics((0,0,4,4),0,b"\0\1",rb)+graphics((4,0,8,4),0,b"\0\1",shadow_pixels)
+    second=frame(8,4,0,0,3,1)+graphics((0,0,4,4),128,b"\1\0",b"")+graphics((4,0,8,4),128,b"\1\0",b"")
+    path.write_bytes(shadow_header+first+second)
+    def with_shadow(i):
+        got=subprocess.run([sys.argv[1],"--pam-shadow",str(i),str(path)],capture_output=True)
+        assert got.returncode==0, got
+        return got.stdout.split(b"ENDHDR\n")[1]
+    assert with_shadow(0)==with_shadow(1)
+    assert with_shadow(1)[:4]==bytes((255,0,0,255))
+    assert with_shadow(1)[16:20]==bytes((0,0,0,128))
+    assert not any(at(1)[16:20])
