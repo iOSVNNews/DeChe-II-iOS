@@ -152,7 +152,9 @@ open build-ios/DeCheIIMovement.xcodeproj
 
 GitHub Actions đóng gói bản QA **chưa ký** trong Artifacts nếu build thành
 công. Tệp đó chưa cài trực tiếp lên iPhone; không phải một bản phát hành.
-Nút **Mở SLD** nhận tệp cục bộ cho tư thế **Đứng** và **Đi**. Với cung mây
-DE x1 đúng tên gốc, bản thử dùng 60 khung đứng và 30 khung đi của cùng
-một hướng, giữ neo theo từng khung. Tệp SLD khác chỉ thử khung đầu.
-Chưa tự xoay theo hướng đi, tính độ cao hoặc mô phỏng một trận đấu.
+Nút **Mở SLD** nhận tệp cục bộ cho tư thế **Đứng** và **Đi**. Bản thử
+xoay cung mây DE x1 đúng tên gốc theo bốn hướng của lưới chéo. Mỗi hướng
+giữ 15 mẫu mỗi tư thế và neo của từng khung; các quân dùng chung hình.
+Thứ tự góc theo [RTS Museum](https://www.rtsmuseum.com/docs/en/aoe2-formats);
+chưa đối chiếu chuyển động trực tiếp trong game PC. Tệp SLD khác chỉ thử
+khung đầu. Chưa tính độ cao hoặc mô phỏng một trận đấu.

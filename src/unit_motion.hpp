@@ -3,11 +3,22 @@
 #include <cstdint>
 
 namespace deche2 {
+enum class Facing : unsigned { southwest=0, southeast=1, northeast=2, northwest=3 };
+
+inline Facing facing_between(Tile from,Tile to,Facing fallback) {
+    // A positive world x projects right/down; a positive world y left/down.
+    if (to.x>from.x) return Facing::southeast;
+    if (to.x<from.x) return Facing::northwest;
+    if (to.y>from.y) return Facing::southwest;
+    if (to.y<from.y) return Facing::northeast;
+    return fallback;
+}
 struct Position { std::int64_t x, y; };
 struct UnitState {
     Tile last_tile, next_tile;
     Position fixed;
     bool walking;
+    Facing facing;
 };
 
 class UnitMotion {
@@ -35,6 +46,7 @@ public:
 
     void tick(std::uint32_t elapsed=1) {
         while (elapsed && walking()) {
+            facing_=facing_between(last_,path_[index_+1],facing_);
             const auto remaining=ticks_per_tile-phase_;
             if (elapsed<remaining) {phase_+=elapsed;return;}
             elapsed-=remaining;
@@ -50,7 +62,7 @@ public:
         const auto p=[](int a,int b,unsigned phase) {
             return std::int64_t(a)*ticks_per_tile+(std::int64_t(b)-a)*phase;
         };
-        return {last_,next,{p(last_.x,next.x,phase_),p(last_.y,next.y,phase_)},walking()};
+        return {last_,next,{p(last_.x,next.x,phase_),p(last_.y,next.y,phase_)},walking(),facing_between(last_,next,facing_)};
     }
 
 private:
@@ -59,5 +71,6 @@ private:
     std::vector<Tile> path_;
     std::size_t index_=0;
     unsigned phase_=0;
+    Facing facing_=Facing::southwest;
 };
 }

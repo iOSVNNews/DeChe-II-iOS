@@ -12,6 +12,7 @@ on:
       - 'src/terrain_grid.hpp'
       - 'src/unit_motion.hpp'
       - 'src/squad.hpp'
+      - 'src/rattan_directions.hpp'
       - 'src/sld_decode.*'
 permissions:
   contents: read

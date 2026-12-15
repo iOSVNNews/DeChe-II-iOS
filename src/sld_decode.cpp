@@ -124,7 +124,7 @@ bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit
 }
 using Palette=deche2::SldPalette;
 bool parse(const fs::path &path, std::ostream *report, bool print_frames,
-           unsigned first,unsigned count,bool with_shadow,const Palette *palette,
+           const std::vector<unsigned> &wanted,bool with_shadow,const Palette *palette,
            std::vector<deche2::SldFrame> *images,unsigned max_dimension) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
@@ -140,8 +140,12 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames,
     // A compact v4 header ends at byte 14; full/extended headers start at 16+.
     if ((frame_start!=14 && frame_start<16) || frame_start>size || !frames ||
         frames>(size-frame_start)/12 || !r.skip(frame_start-common_header_bytes)) return false;
-    if (count && (count>64 || first>=frames || count>frames-first || !images)) return false;
-    const unsigned end=first+count;
+    const auto count=wanted.size();
+    if (count && (count>64 || wanted.back()>=frames || !images ||
+        !std::is_sorted(wanted.begin(),wanted.end()) ||
+        std::adjacent_find(wanted.begin(),wanted.end())!=wanted.end())) return false;
+    const unsigned end=count ? wanted.back()+1 : 0;
+    std::size_t next_sample=0;
     std::uint64_t output_budget=count==1 && max_dimension==4096 ? 16u*1024*1024 : 4u*1024*1024; // RGBA pixels (16 MiB)
     Surface prior, current, prior_shadow, current_shadow, prior_team, current_team;
     std::uint64_t pixel_budget=256000000;
@@ -150,7 +154,7 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames,
         if (!r.read(b.data(), 12)) return false;
         const auto w = u16(&b[0]), h = u16(&b[2]);
         const int x = i16(&b[4]), y = i16(&b[6]);
-        const bool selected=count && i>=first && i<end;
+        const bool selected=next_sample<count && wanted[next_sample]==i;
         bool target_rendered=false, target_shadow=false, target_team=false;
         const auto flags = b[8];
         const auto frame_id = u16(&b[10]);
@@ -211,6 +215,7 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames,
                 }
             }
             images->push_back({prior.w,prior.h,x,y,std::move(rgba)});
+            ++next_sample;
         }
     }
     if (r.offset != size) return false;
@@ -223,18 +228,25 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames,
 
 namespace deche2 {
 bool inspect_sld(const fs::path &path,std::ostream &out,bool print_frames) {
-    return parse(path,&out,print_frames,0,0,false,nullptr,nullptr,4096);
+    return parse(path,&out,print_frames,{},false,nullptr,nullptr,4096);
 }
 std::optional<SldFrame> decode_sld_frame(const fs::path &path,int index,bool shadow,const SldPalette *palette,unsigned max_dimension) {
     std::vector<SldFrame> frames;
-    if (index<0 || !parse(path,nullptr,false,unsigned(index),1,shadow,palette,&frames,max_dimension))
+    if (index<0 || !parse(path,nullptr,false,{unsigned(index)},shadow,palette,&frames,max_dimension))
         return std::nullopt;
     return std::move(frames.front());
 }
 std::optional<std::vector<SldFrame>> decode_sld_clip(const fs::path &path,unsigned first,unsigned count,
                                                     bool shadow,unsigned max_dimension) {
+    if (!count || count>64 || first>65535 || count>65536-first) return std::nullopt;
+    std::vector<unsigned> wanted;
+    for (unsigned i=0;i<count;++i) wanted.push_back(first+i);
+    return decode_sld_samples(path,wanted,shadow,max_dimension);
+}
+std::optional<std::vector<SldFrame>> decode_sld_samples(const fs::path &path,const std::vector<unsigned> &indices,
+                                                        bool shadow,unsigned max_dimension) {
     std::vector<SldFrame> frames;
-    if (!count || !parse(path,nullptr,false,first,count,shadow,nullptr,&frames,max_dimension))
+    if (indices.empty() || !parse(path,nullptr,false,indices,shadow,nullptr,&frames,max_dimension))
         return std::nullopt;
     return frames;
 }

@@ -101,6 +101,15 @@ with tempfile.TemporaryDirectory() as d:
     for first_index,count in [(0,0),(1,2),(0,65),(4294967295,1)]:
         out=clip(first_index,count)
         assert out.returncode==1 and not out.stdout,out
+    path.write_bytes(extended_header+key+delta+reset)
+    def sparse(indices):
+        return subprocess.run([sys.argv[1],"--sample-check",indices,str(path)],capture_output=True,text=True)
+    sample=sparse("0,2")
+    assert sample.returncode==0 and sample.stdout.splitlines()==[
+        f"8,4,0,0,{digest(at(i))}" for i in (0,2)],sample
+    for bad in ("2,0","2,2","0,3","0,",",0"):
+        failure=sparse(bad)
+        assert failure.returncode and not failure.stdout,failure
     path.write_bytes(shadow_header+first+second[:-1])
     assert clip(0,2).returncode==1 and not clip(0,2).stdout
 

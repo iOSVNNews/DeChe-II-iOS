@@ -11,14 +11,35 @@
 
 namespace fs=std::filesystem;
 int main(int argc, char **argv) {
-    if (argc==5 && std::string_view(argv[1])=="--clip-check") {
-        unsigned range[2]{};
-        for (unsigned i=0;i<2;++i) {
-            const std::string_view token(argv[2+i]);
-            const auto n=std::from_chars(token.data(),token.data()+token.size(),range[i]);
-            if (n.ec!=std::errc{} || n.ptr!=token.data()+token.size()) return 2;
+    if ((argc==5 && std::string_view(argv[1])=="--clip-check") ||
+        (argc==4 && std::string_view(argv[1])=="--sample-check")) {
+        const auto path=fs::u8path(argv[argc-1]);
+        std::optional<std::vector<deche2::SldFrame>> clip;
+        if (argc==5) {
+            unsigned range[2]{};
+            for (unsigned i=0;i<2;++i) {
+                const std::string_view token(argv[2+i]);
+                const auto n=std::from_chars(token.data(),token.data()+token.size(),range[i]);
+                if (n.ec!=std::errc{} || n.ptr!=token.data()+token.size()) return 2;
+            }
+            clip=deche2::decode_sld_clip(path,range[0],range[1],true);
+        } else {
+            std::vector<unsigned> indices;
+            const std::string_view list(argv[2]);
+            std::size_t first=0;
+            for (;;) {
+                const auto comma=list.find(',',first);
+                const auto item=list.substr(first,comma==list.npos ? list.npos : comma-first);
+                if (item.empty() || indices.size()==64) return 2;
+                unsigned n;
+                const auto parsed=std::from_chars(item.data(),item.data()+item.size(),n);
+                if (parsed.ec!=std::errc{} || parsed.ptr!=item.data()+item.size()) return 2;
+                indices.push_back(n);
+                if (comma==list.npos) break;
+                first=comma+1;
+            }
+            clip=deche2::decode_sld_samples(path,indices,true);
         }
-        const auto clip=deche2::decode_sld_clip(fs::u8path(argv[4]),range[0],range[1],true);
         if (!clip) return 1;
         for (const auto &frame:*clip) {
             std::uint64_t hash=14695981039346656037ull;

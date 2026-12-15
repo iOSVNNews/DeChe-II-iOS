@@ -24,4 +24,8 @@ std::optional<SldFrame> decode_sld_frame(const std::filesystem::path &path,int i
 // Output RGBA is limited to 16 MiB for the entire clip.
 std::optional<std::vector<SldFrame>> decode_sld_clip(const std::filesystem::path &path,
      unsigned first,unsigned count,bool shadow,unsigned max_dimension=1024);
+// Sorted, distinct source indices; intermediate delta frames are decoded
+// but not retained. Uses the same clip budget.
+std::optional<std::vector<SldFrame>> decode_sld_samples(const std::filesystem::path &path,
+     const std::vector<unsigned> &indices,bool shadow,unsigned max_dimension=1024);
 }

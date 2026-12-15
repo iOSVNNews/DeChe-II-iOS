@@ -1,5 +1,6 @@
 #include "iso_controls.hpp"
 #include "animation_clock.hpp"
+#include "rattan_directions.hpp"
 #include "terrain_grid.hpp"
 #include <cstdlib>
 #include <iostream>
@@ -10,6 +11,12 @@ static void require(bool condition,const char *what) {
 }
 int main() {
     using namespace deche2;
+    const auto frames=rattan_samples(false), steps=rattan_samples(true);
+    require(frames.size()==60&&frames.front()==120&&frames.back()==896,"idle sample directions");
+    require(steps.size()==60&&steps.front()==60&&steps.back()==448,"walk sample directions");
+    require(rattan_frame_offset(Facing::northeast)==30&&rattan_frame_offset(Facing::northwest)==45,"face clip offsets");
+    require(facing_between({0,0},{1,0},Facing::southwest)==Facing::southeast,"x+ projects SE");
+    require(facing_between({0,0},{0,1},Facing::southeast)==Facing::southwest,"y+ projects SW");
     AnimationClock animation;
     animation.advance(.076,false);
     require(animation.frame(8,.05)==1&&!animation.walking(),"idle clip progression");
@@ -43,11 +50,11 @@ int main() {
     require(unit.move_to(3,2,grid,{2,1},64)==RouteStatus::found,"valid mid-tile retarget");
     require(unit.state().fixed.y==8,"retarget does not snap");
     unit.tick(8); s=unit.state();
-    require(s.last_tile.y==1&&s.fixed.y==16&&s.next_tile.x==1,"finished segment before turn");
+    require(s.last_tile.y==1&&s.fixed.y==16&&s.next_tile.x==1&&s.facing==Facing::southeast,"finished segment before turn");
     unit.tick(8);unit.stop();s=unit.state();
     require(s.walking&&s.fixed.x==8&&s.next_tile.x==1,"stop preserves occupied segment");
     unit.tick(8);s=unit.state();
-    require(!s.walking&&s.fixed.x==16&&s.fixed.y==16,"stop finishes current tile");
+    require(!s.walking&&s.fixed.x==16&&s.fixed.y==16&&s.facing==Facing::southeast,"stop retains last facing");
     require(unit.move_to(3,2,grid,{1,1},64)==RouteStatus::found&&!unit.state().walking,"same tile stays idle");
     require(unit.move_to(3,2,grid,{2,0},64)==RouteStatus::found,"second order accepted");
     unit.tick(std::numeric_limits<std::uint32_t>::max());s=unit.state();

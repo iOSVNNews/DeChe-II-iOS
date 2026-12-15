@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "squad.hpp"
+#include "rattan_directions.hpp"
 #include "sld_decode.hpp"
 #include <memory>
 
@@ -243,10 +244,14 @@ static UIImage *makeSprite(const SldFrame &frame) {
             CGContextSetLineWidth(context,1.5);
             CGContextStrokeEllipseInRect(context,CGRectMake(p.x-r*1.5,p.y-r*.6,r*3,r*1.2));
         }
-        int pose=unit->movement.state().walking?1:0;
+        const auto movement=unit->movement.state();
+        int pose=movement.walking?1:0;
         if (!_poses[pose]) pose=1-pose;
         if (_poses[pose].count) {
-            const auto index=unit->animation.frame(_poses[pose].count,pose?.03333:.05);
+            const bool directional=_poses[pose].count==rattan_samples_per_direction*rattan_directions.size();
+            const auto index=directional
+                ? rattan_frame_offset(movement.facing)+unit->animation.frame(rattan_samples_per_direction,rattan_frame_seconds(pose==1))
+                : 0;
             const auto anchor=_anchors[pose][index];
             UIImage *sprite=_poses[pose][index];
             const double scale=.52*_camera.zoom;
@@ -396,15 +401,15 @@ static UIImage *makeSprite(const SldFrame &frame) {
                 NSString *name=url.lastPathComponent.lowercaseString;
                 const BOOL rattan=[name hasPrefix:@"u_arc_rattanarcher_"] &&
                     [name hasSuffix:walking ? @"walka_x1.sld" : @"idlea_x1.sld"];
-                clip=decode_sld_clip(path,0,rattan ? (walking ? 30 : 60) : 1,true);
+                clip=rattan ? decode_sld_samples(path,rattan_samples(walking),true) : decode_sld_clip(path,0,1,true);
             }
             if (access) [url stopAccessingSecurityScopedResource];
             auto result=std::make_shared<std::optional<std::vector<SldFrame>>>(std::move(clip));
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (self->_spriteRequest!=request) return;
                 if (*result && [self->_board setClip:result->value() walking:walking]) {
-                    self->_status.text=[NSString stringWithFormat:@"Đã mở %lu khung (%@)",
-                         static_cast<unsigned long>(result->value().size()),walking ? @"đi" : @"đứng"];
+                    self->_status.text=result->value().size()>1 ?
+                        (walking ? @"Đã mở 4 hướng đi" : @"Đã mở 4 hướng đứng") : @"Đã mở hình quân";
                 } else self->_status.text=@"Không đọc được hình SLD";
             });
         });
