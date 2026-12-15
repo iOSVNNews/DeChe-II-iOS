@@ -85,3 +85,21 @@ with tempfile.TemporaryDirectory() as d:
     assert with_shadow(1)[:4]==bytes((255,0,0,255))
     assert with_shadow(1)[16:20]==bytes((0,0,0,128))
     assert not any(at(1)[16:20])
+
+    # Two marked texels (including index zero), then transparent mask texels.
+    bits=0
+    for index in range(16):
+        bits|=(0 if index==0 else 1 if index==1 else 6) << (3*index)
+    pal=pathlib.Path(d)/"test.rgb"
+    colors=bytes((0,255,0))+bytes(127*3)+bytes((255,255,0))+bytes(127*3)
+    pal.write_bytes(colors)
+    team_block=bytes((0,128))+bits.to_bytes(6,"little")
+    mask_layer=layer(struct.pack("<BBH",0,0,1)+b"\0\1"+team_block)
+    team_header=struct.pack("<4s4HI", b"SLDX",4,1,0,16,0xff000000)
+    path.write_bytes(team_header+frame(4,4,0,0,17,0)+graphics((0,0,4,4),0,b"\0\1",rb)+mask_layer)
+    got=subprocess.run([sys.argv[1],"--pam-team","0",str(pal),str(path)],capture_output=True)
+    assert got.returncode==0, got
+    assert got.stdout.split(b"ENDHDR\n")[1][:12]==bytes((0,255,0,255,255,255,0,255,170,0,85,255))
+    pal.write_bytes(colors[:-1])
+    got=subprocess.run([sys.argv[1],"--pam-team","0",str(pal),str(path)],capture_output=True)
+    assert got.returncode==1 and not got.stdout

@@ -79,4 +79,9 @@ khi vùng ảnh dịch chuyển. Chưa ghép bóng, lớp màu người chơi ha
 
 Dùng `--pam-shadow` thay cho `--pam` để kiểm tra bóng. Chế độ xem trước
 đặt bóng đen theo độ đậm BC4 bên dưới lớp hình chính, chưa đối chiếu màu bóng
-với hình dựng của game PC. Màu theo phe chưa được áp dụng.
+với hình dựng của game PC. Màu theo phe được xem riêng bằng tùy chọn dưới đây.
+
+`deche2-sld --pam-team 0 palette.rgb unit_x1.sld > frame.pam` xem trước
+màu theo phe với bảng RGB 256 màu tự cung cấp (768 byte, mỗi màu R/G/B).
+Chỉ pixel được đánh dấu trong lớp màu theo phe mới đổi; màu gốc và bóng
+giữ riêng. Chưa đọc bảng màu gốc từ game hay gán phe trong trận.

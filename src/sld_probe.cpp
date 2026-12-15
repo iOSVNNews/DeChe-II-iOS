@@ -62,7 +62,7 @@ void decode_bc1(const Byte *block, Pixel *out, unsigned stride) {
     }
 }
 // BC4 stores opacity for the preview's black shadow layer.
-void decode_shadow(const Byte *block, Pixel *out, unsigned stride) {
+void decode_bc4(const Byte *block, Pixel *out, unsigned stride, bool team_mask) {
     const unsigned a=block[0], b=block[1];
     std::array<unsigned,8> alpha{a,b};
     const unsigned steps=a>b ? 7 : 5;
@@ -71,7 +71,10 @@ void decode_shadow(const Byte *block, Pixel *out, unsigned stride) {
     std::uint64_t indices=0;
     for (unsigned i=0;i<6;++i) indices|=std::uint64_t(block[i+2])<<(8*i);
     for (unsigned y=0;y<4;++y) for (unsigned x=0;x<4;++x) {
-        out[y*stride+x]={0,0,0,Byte(alpha[indices&7])};
+        const auto idx=indices&7;
+        const auto value=Byte(alpha[idx]);
+        out[y*stride+x]=team_mask ? Pixel{value,0,0,Byte(steps==5 && idx==6 ? 0 : 255)}
+                                  : Pixel{0,0,0,value};
         indices>>=3;
     }
 }
@@ -80,21 +83,25 @@ struct Surface {
     std::vector<Pixel> rgba;
 };
 bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit_reuse,
-                 const Surface &previous, Surface &out, bool shadow) {
-    if (b.size()<12 || !w || !h || w>4096 || h>4096) return false;
-    const bool reuse=permit_reuse && (b[8]&0x80);
+                 const Surface &previous, Surface &out, unsigned layer, const Surface *bounds) {
+    const bool team=layer==16;
+    const unsigned header=team ? 2 : 10;
+    if (b.size()<header+2 || !w || !h || w>4096 || h>4096 || (team && !bounds)) return false;
+    const bool reuse=permit_reuse && (b[team ? 0 : 8]&0x80);
     if (reuse && previous.rgba.empty()) return false;
-    const auto x0=u16(&b[0]), y0=u16(&b[2]), x1=u16(&b[4]), y1=u16(&b[6]);
+    const auto x0=team ? bounds->x0 : u16(&b[0]), y0=team ? bounds->y0 : u16(&b[2]);
+    const auto x1=team ? bounds->x1 : u16(&b[4]), y1=team ? bounds->y1 : u16(&b[6]);
     if (x1<x0 || y1<y0 || x1>w || y1>h || ((x1-x0)|(y1-y0))%4) return false;
     const auto cols=(x1-x0)/4, rows=(y1-y0)/4;
     const std::size_t total=std::size_t(cols)*rows;
-    const auto commands=u16(&b[10]);
-    std::size_t data=12+2*std::size_t(commands), pos=0;
+    const auto commands=u16(&b[header]);
+    const auto cmd_start=header+2;
+    std::size_t data=cmd_start+2*std::size_t(commands), pos=0;
     if (data>b.size()) return false;
     out.w=w; out.h=h; out.x0=x0; out.y0=y0; out.x1=x1; out.y1=y1;
     out.rgba.assign(std::size_t(w)*h, {});
     for (unsigned i=0;i<commands;++i) {
-        const auto skip=b[12+2*i], count=b[13+2*i];
+        const auto skip=b[cmd_start+2*i], count=b[cmd_start+2*i+1];
         if (skip>total-pos) return false;
         if (!reuse) pos+=skip;
         else for (unsigned j=0;j<skip;++j,++pos) {
@@ -113,13 +120,14 @@ bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit
         for (unsigned j=0;j<count;++j,++pos,data+=8) {
             const auto x=x0+4*(pos%cols), y=y0+4*(pos/cols);
             auto *dst=&out.rgba[y*w+x];
-            if (shadow) decode_shadow(&b[data],dst,w);
+            if (layer!=1) decode_bc4(&b[data],dst,w,team);
             else decode_bc1(&b[data],dst,w);
         }
     }
     return data==b.size();
 }
-bool probe(const fs::path &path, bool print_frames, int preview, bool with_shadow) {
+using Palette=std::array<Byte,768>;
+bool probe(const fs::path &path, bool print_frames, int preview, bool with_shadow, const Palette *palette) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
     const auto size = fs::file_size(path, ec);
@@ -133,9 +141,9 @@ bool probe(const fs::path &path, bool print_frames, int preview, bool with_shado
     if (frame_start<16 || frame_start>size || !frames ||
         frames>(size-frame_start)/12 || !r.skip(frame_start-16)) return false;
     if (preview >= static_cast<int>(frames)) return false;
-    Surface prior, current, prior_shadow, current_shadow;
+    Surface prior, current, prior_shadow, current_shadow, prior_team, current_team;
     std::uint64_t pixel_budget=256000000;
-    bool target_rendered=false, target_shadow=false;
+    bool target_rendered=false, target_shadow=false, target_team=false;
     std::uint32_t layers = 0, max_width = 0, max_height = 0;
     for (std::uint32_t i = 0; i < frames; ++i) {
         if (!r.read(b.data(), 12)) return false;
@@ -152,10 +160,10 @@ bool probe(const fs::path &path, bool print_frames, int preview, bool with_shado
             const std::uint64_t length = u32(b.data());
             if (length < 4) return false;
             const auto padded=(length+3)&~3ull;
-            if (preview>=static_cast<int>(i) && (bit==1 || (bit==2 && with_shadow))) {
-                const bool shadow=bit==2;
-                auto &previous=shadow ? prior_shadow : prior;
-                auto &next=shadow ? current_shadow : current;
+            if (preview>=static_cast<int>(i) && (bit==1 || (bit==2 && with_shadow) || (bit==16 && palette))) {
+                const bool shadow=bit==2, team=bit==16;
+                auto &previous=team ? prior_team : shadow ? prior_shadow : prior;
+                auto &next=team ? current_team : shadow ? current_shadow : current;
                 const auto pixels=std::uint64_t(w)*h;
                 if (pixels>pixel_budget) return false;
                 pixel_budget-=pixels;
@@ -163,10 +171,11 @@ bool probe(const fs::path &path, bool print_frames, int preview, bool with_shado
                 if (payload>(16ull<<20) || padded-4>r.length-r.offset) return false;
                 std::vector<Byte> data(static_cast<std::size_t>(payload));
                 if (!r.read(data.data(),data.size()) || !r.skip(padded-length) ||
-                    !render_main(data,w,h,frame_id!=0,previous,next,shadow)) return false;
+                    !render_main(data,w,h,frame_id!=0,previous,next,bit,team && (flags&1) ? &prior : nullptr)) return false;
                 std::swap(previous,next);
                 if (preview==static_cast<int>(i)) {
-                    if (shadow) target_shadow=true;
+                    if (team) target_team=true;
+                    else if (shadow) target_shadow=true;
                     else target_rendered=true;
                 }
             } else if (!r.skip(padded-4)) return false;
@@ -184,6 +193,14 @@ bool probe(const fs::path &path, bool print_frames, int preview, bool with_shado
 #endif
         std::cout << "P7\nWIDTH " << prior.w << "\nHEIGHT " << prior.h
                   << "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
+        if (target_team && palette) {
+            for (std::size_t i=0;i<prior.rgba.size();++i) {
+                const auto &mask=prior_team.rgba[i];
+                auto &p=prior.rgba[i];
+                if (!mask[3] || !p[3]) continue;
+                for (unsigned c=0;c<3;++c) p[c]=(*palette)[3*mask[0]+c];
+            }
+        }
         if (target_shadow && prior_shadow.w==prior.w && prior_shadow.h==prior.h) {
             for (std::size_t i=0;i<prior.rgba.size();++i) {
                 auto &p=prior.rgba[i];
@@ -207,17 +224,30 @@ int main(int argc, char **argv) {
     const bool print_frames = argc == 3 && std::string_view(argv[1]) == "--frames";
     int preview=-1;
     bool preview_arg=false;
-    const bool with_shadow=argc==4 && std::string_view(argv[1])=="--pam-shadow";
-    if (argc==4 && (with_shadow || std::string_view(argv[1])=="--pam")) {
+    const bool with_team=argc==5 && std::string_view(argv[1])=="--pam-team";
+    const bool with_shadow=with_team || (argc==4 && std::string_view(argv[1])=="--pam-shadow");
+    Palette palette{};
+    if (with_team || (argc==4 && (with_shadow || std::string_view(argv[1])=="--pam"))) {
         const std::string_view index(argv[2]);
         const auto result=std::from_chars(index.data(),index.data()+index.size(),preview);
         preview_arg=result.ec==std::errc{} && result.ptr==index.data()+index.size() && preview>=0;
     }
     if (argc != 2 && !print_frames && !preview_arg) {
-        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index | --pam-shadow frame-index] file.sld\n";
+        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index | --pam-shadow frame-index] file.sld\n       deche2-sld --pam-team frame-index palette.rgb file.sld\n";
         return 2;
     }
-    if (!probe(fs::u8path(argv[argc - 1]), print_frames, preview, with_shadow)) {
+    if (with_team) {
+        auto path=fs::u8path(argv[3]);
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(path,ec)) || ec || fs::file_size(path,ec)!=palette.size() || ec) {
+            std::cerr << "Expected a regular 768-byte RGB palette\n";
+            return 1;
+        }
+        std::ifstream in(path,std::ios::binary);
+        if (!in.read(reinterpret_cast<char *>(palette.data()),palette.size()) ||
+            in.peek()!=std::char_traits<char>::eof()) return 1;
+    }
+    if (!probe(fs::u8path(argv[argc - 1]), print_frames, preview, with_shadow, with_team ? &palette : nullptr)) {
         std::cerr << "Unsupported or malformed SLD frame or layer\n";
         return 1;
     }
