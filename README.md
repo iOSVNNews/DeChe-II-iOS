@@ -44,3 +44,22 @@ Công cụ kiểm tra kích thước và SHA-256 từng part lẫn cả ZIP; kh�
 đổi hoặc ghi đè file ZIP đã có. Dung lượng trống lúc ghép phải đủ để
 chứa ZIP đầu ra bên cạnh các part. SHA-256 phát hiện hỏng dữ liệu, không
 xác thực người phát hành manifest.
+
+## Thử nhập ZIP sau khi ghép
+
+Bản thử Linux có thư viện C++ và lệnh nhập data, cần libarchive cùng zlib.
+Chưa nối vào màn chọn tệp của ứng dụng iOS.
+
+```sh
+cmake -S . -B build-import -DDECHE2_WITH_ZIP_IMPORT=ON
+cmake --build build-import
+ctest --test-dir build-import --output-on-failure
+build-import/deche2-install ./DuLieu-DE-ghep.zip ./Data-DE-v1
+```
+
+ZIP phải bắt đầu với thư mục `resources/` và có DAT của DE. Không đưa
+file cài đặt PC vào ZIP. Lệnh giải nén từng khối, kiểm tra CRC của ZIP,
+không nhận link hoặc trùng tên khác hoa/thường, và chỉ đổi tên thư mục
+tạm thành phiên bản mới sau khi DAT đạt kiểm tra. Nó không ghi đè bản cũ.
+Chỉ chạy với thư mục đích do ứng dụng/người dùng quản lý. Kết quả thành
+công không xác nhận bản game đã đủ sprite, âm thanh hay chạy được.
