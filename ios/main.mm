@@ -133,9 +133,9 @@ using namespace deche2;
     if (!context) return;
     const CGSize s=self.bounds.size;
     const double dx=_camera.half_width*_camera.zoom, dy=_camera.half_height*_camera.zoom;
-    const Point corners[]={{-dx,-dy},{s.width+dx,-dy},{-dx,s.height+dy},{s.width+dx,s.height+dy}};
+    const deche2::Point corners[]={{-dx,-dy},{s.width+dx,-dy},{-dx,s.height+dy},{s.width+dx,s.height+dy}};
     double xmin=512,ymin=512,xmax=0,ymax=0;
-    for (Point p:corners) {
+    for (deche2::Point p:corners) {
         const auto world=_camera.unproject(p);
         if (!world) return;
         xmin=std::min(xmin,world->x); xmax=std::max(xmax,world->x);
