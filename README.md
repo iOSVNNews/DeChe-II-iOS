@@ -88,3 +88,11 @@ giữ riêng. Chưa đọc bảng màu gốc từ game hay gán phe trong trận
 
 Bộ đọc nhận cả hai dạng header v4 đã quan sát được, gồm dạng ngắn 14 byte
 ở một số công trình và dạng 16 byte quen thuộc ở nhiều đơn vị.
+
+### Thử đơn vị di chuyển trên lưới mẫu
+
+`python3 tools/movement_probe.py build/deche2-sld idle_x1.sld walk_x1.sld movement.png`
+xuất APNG thử một đơn vị đứng → đi qua hai đoạn → đứng. Thử với các khung
+cùng hướng bằng `--walk-start` và `--walk-count`. Dấu vàng chỉ điểm neo
+trên mặt đất để thấy khung đổi kích thước hoặc điểm neo không làm đơn vị giật.
+Lưới và đường đi là mẫu kiểm thử, không phải bản đồ hay cơ chế di chuyển của game.
