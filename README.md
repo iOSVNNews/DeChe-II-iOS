@@ -24,3 +24,23 @@ Tham khảo:
 
 Mốc kế tiếp: kiểm bằng thư mục cài DE chính thức, đọc quân/dân tộc/công nghệ,
 rồi kiểm chứng một bản đồ và một đơn vị tương tác trên iOS trước khi build IPA.
+
+## Chia gói dữ liệu để chuyển riêng
+
+Chỉ dùng với gói ZIP bạn được quyền sử dụng hoặc chia sẻ. Không đính
+kèm các part này vào repo hay IPA. Công cụ chưa trích xuất ZIP hoặc
+cài dữ liệu vào app.
+
+```sh
+python3 tools/data_parts.py split ./DuLieu-DE.zip ./data-parts
+python3 tools/data_parts.py join ./data-parts ./DuLieu-DE-ghep.zip
+```
+
+Mặc định **3.800.000.000 byte/part**, dưới giới hạn 4 GB của
+[Telegram Premium](https://telegram.org/faq_premium). Dùng
+`--max-bytes 1900000000` nếu tài khoản tải lên có giới hạn 2 GB.
+Chuyển `manifest.json` cùng tất cả `data.partNNNN` vào một thư mục.
+Công cụ kiểm tra kích thước và SHA-256 từng part lẫn cả ZIP; không
+đổi hoặc ghi đè file ZIP đã có. Dung lượng trống lúc ghép phải đủ để
+chứa ZIP đầu ra bên cạnh các part. SHA-256 phát hiện hỏng dữ liệu, không
+xác thực người phát hành manifest.
