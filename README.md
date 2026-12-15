@@ -96,3 +96,11 @@ xuất APNG thử một đơn vị đứng → đi qua hai đoạn → đứng. 
 cùng hướng bằng `--walk-start` và `--walk-count`. Dấu vàng chỉ điểm neo
 trên mặt đất để thấy khung đổi kích thước hoặc điểm neo không làm đơn vị giật.
 Lưới và đường đi là mẫu kiểm thử, không phải bản đồ hay cơ chế di chuyển của game.
+
+### Thử tìm đường theo địa hình
+
+`deche2-route terrain.d2g 155 10 157 10` trả về từng tọa độ trên đường đi.
+D2G1 là mặt nạ thử nghiệm: 4 byte `D2G1`, chiều rộng và cao uint16
+little-endian, rồi mỗi ô một byte (1 đi được, 0 bị chặn), x tăng trước y.
+Chỉ hỗ trợ di chuyển bốn hướng cho một đơn vị đơn ô, không mô phỏng va chạm
+giữa các quân, kích thước công trình, hoặc toàn bộ luật đi lại của bản PC.
