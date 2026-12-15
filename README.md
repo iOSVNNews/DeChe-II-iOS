@@ -70,4 +70,8 @@ công không xác nhận bản game đã đủ sprite, âm thanh hay chạy đư
 đọc kích thước, điểm neo có dấu và các lớp theo từng frame. Công cụ từ chối
 tệp cắt cụt, phiên bản chưa hỗ trợ và lớp vượt quá kích thước tệp.
 Đây là bộ kiểm tra cấu trúc theo [tài liệu định dạng của openage](https://github.com/SFTtech/openage/blob/master/doc/media/sld-files.md),
-chưa giải mã pixel hay dựng hình. Repo không kèm sprite gốc.
+chưa dựng hình. Repo không kèm sprite gốc.
+
+`deche2-sld --pam 0 path/to/unit_x1.sld > frame.pam` xuất ảnh RGBA của
+lớp hình chính ở frame độc lập. Chưa nối các frame phụ thuộc frame trước,
+bóng, lớp màu người chơi hoặc dựng hình trong game.

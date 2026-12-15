@@ -28,3 +28,24 @@ with tempfile.TemporaryDirectory() as d:
         assert run(data).returncode == 1
     for end in range(len(good)):
         assert run(good[:end]).returncode == 1, end
+
+    def preview(geometry, mask, layer_header, commands, blocks):
+        x0, y0, x1, y1 = layer_header
+        fixture = struct.pack("<4s4HI", b"SLDX", 4, 1, 0, 16, 0xff000000)
+        payload = struct.pack("<4HBBH", x0, y0, x1, y1, mask, 0, len(commands)//2) + commands + blocks
+        path.write_bytes(fixture + frame(*geometry, 0, 0, 1, 0) + layer(payload))
+        return subprocess.run([sys.argv[1], "--pam", "0", str(path)], capture_output=True)
+    rb = struct.pack("<HHI", 0xf800, 0x001f, 0xe4)
+    got = preview((8, 4), 0, (0, 0, 8, 4), b"\x01\x01", rb)
+    assert got.returncode == 0, got
+    rgba = got.stdout.split(b"ENDHDR\n")[1]
+    assert len(rgba) == 8*4*4 and not any(rgba[:16])
+    assert tuple(rgba[16:32]) == (255,0,0,255, 0,0,255,255, 170,0,85,255, 85,0,170,255)
+    transparent = struct.pack("<HHI", 0, 0xffff, 0xffffffff)
+    got = preview((4, 4), 0, (0, 0, 4, 4), b"\x00\x01", transparent)
+    assert got.returncode == 0 and not any(got.stdout.split(b"ENDHDR\n")[1])
+    for mask, box, commands, blocks in [(128,(0,0,4,4),b"\0\1",rb), (0,(0,0,4,8),b"\0\1",rb),
+        (0,(0,0,4,4),b"\1\1",rb), (0,(0,0,4,4),b"\0\1",rb[:-1]),
+        (0,(0,0,4,4),b"\0\0",rb)]:
+        got=preview((4,4),mask,box,commands,blocks)
+        assert got.returncode == 1 and got.stdout == b"", got
