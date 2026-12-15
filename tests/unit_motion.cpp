@@ -1,4 +1,5 @@
-#include "unit_motion.hpp"
+#include "iso_controls.hpp"
+#include "terrain_grid.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -8,6 +9,15 @@ static void require(bool condition,const char *what) {
 }
 int main() {
     using namespace deche2;
+    const std::uint8_t d2g[]={'D','2','G','1',3,0,2,0,1,0,1,1,1,1};
+    const auto parsed=parse_terrain_grid(d2g,sizeof(d2g));
+    require(parsed && parsed->width==3 && parsed->height==2,"shared D2G payload");
+    const auto spawn=center_spawn(*parsed);
+    require(spawn && spawn->x==1 && spawn->y==1,"center spawn");
+    const auto alternate=center_spawn({3,2,{1,0,0,0,0,1}});
+    require(alternate && alternate->x==2 && alternate->y==1,"spawn avoids blocked center");
+    require(!center_spawn({1,1,{0}}) && !center_spawn({2,2,{1}}),"reject missing spawn");
+    require(!parse_terrain_grid(d2g,sizeof(d2g)-1),"shared loader rejects short read");
     const std::vector<std::uint8_t> grid{1,0,1,1,1,1};
     UnitMotion unit({0,0});
     require(!unit.state().walking,"spawn idle");
@@ -36,4 +46,29 @@ int main() {
     batch.tick(53);
     require(one.state().fixed.x==batch.state().fixed.x&&one.state().fixed.y==batch.state().fixed.y,
             "frame-rate independent step accumulation");
+    for (const double zoom:{0.5,1.0,2.0}) {
+        const IsoCamera camera{{260,-75},16,8,zoom};
+        for (int y=0;y<240;++y) for (int x=0;x<240;++x) {
+            const auto p=camera.project(x+0.5,y+0.5);
+            require(bool(p),"project tile center");
+            const auto picked=camera.tile_at(*p,240,240);
+            require(picked&&picked->x==x&&picked->y==y,"tile center round trip");
+        }
+        UnitMotion touch({0,0});
+        require(move_on_tap(touch,camera,*camera.project(2.5,0.5),3,2,grid,64)==RouteStatus::found,
+                "tap commands detour");
+        touch.tick(8);
+        require(!move_on_tap(touch,camera,*camera.project(-0.1,0.5),3,2,grid,64),
+                "outside tap ignored");
+        require(!move_on_tap(touch,camera,*camera.project(3,0.5),3,2,grid,64),
+                "right edge outside");
+        require(move_on_tap(touch,camera,*camera.project(1.5,0.5),3,2,grid,64)==RouteStatus::blocked_endpoint,
+                "blocked tap ignored");
+        require(!camera.tile_at({std::numeric_limits<double>::quiet_NaN(),1},3,2),"NaN ignored");
+        require(touch.state().fixed.y==8&&touch.state().walking,"invalid tap leaves movement unchanged");
+        touch.tick(56);
+        require(touch.state().fixed.x==32&&touch.state().fixed.y==0&&!touch.state().walking,"tap destination reached");
+    }
+    const IsoCamera invalid{{0,0},16,8,0};
+    require(!invalid.project(1,1)&&!invalid.tile_at({1,1},3,2),"zero zoom ignored");
 }

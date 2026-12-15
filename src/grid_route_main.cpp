@@ -1,4 +1,5 @@
 #include "unit_motion.hpp"
+#include "terrain_grid.hpp"
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -41,15 +42,12 @@ int main(int argc,char **argv) {
     std::error_code e;
     if (!fs::is_regular_file(fs::symlink_status(path,e)) || e) return 2;
     std::ifstream f(path,std::ios::binary);
-    std::array<unsigned char,8> h{};
-    if (!f.read(reinterpret_cast<char *>(h.data()),8) ||
-        h[0]!='D' || h[1]!='2' || h[2]!='G' || h[3]!='1') return 2;
-    const unsigned w=h[4]+256u*h[5],height=h[6]+256u*h[7];
-    if (!w || !height || w>512 || height>512) return 2;
-    std::vector<std::uint8_t> mask(std::size_t(w)*height);
-    if (!f.read(reinterpret_cast<char *>(mask.data()),mask.size()) ||
-        f.peek()!=std::char_traits<char>::eof() ||
-        std::any_of(mask.begin(),mask.end(),[](auto v){return v>1;})) return 2;
+    std::vector<std::uint8_t> bytes(max_grid_bytes+1);
+    f.read(reinterpret_cast<char *>(bytes.data()),bytes.size());
+    if (f.bad()) return 2;
+    const auto grid=parse_terrain_grid(bytes.data(),std::size_t(f.gcount()));
+    if (!grid) return 2;
+    const auto &[w,height,mask]=*grid;
     if (replay) {
         if (shortest_route(w,height,mask,a,a,1).status!=RouteStatus::found) return 1;
         UnitMotion unit(a);

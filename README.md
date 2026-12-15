@@ -125,3 +125,26 @@ chưa có giao diện điều khiển và chưa dùng tốc độ gốc cho từ
 chạy chuỗi lệnh kiểm thử. Mỗi dòng ghi lệnh, đã chấp nhận (0/1), x, y
 (theo 1/16 ô) và trạng thái đang đi (0/1). Lệnh dừng giữa ô cho đơn vị
 đi hết phần đường đang bước rồi dừng; chưa phải chế độ phát lại trận đấu.
+
+`IsoCamera` chuyển điểm chạm thành ô lưới thử nghiệm, kể cả khi đổi vị trí
+camera hoặc phóng to. Chạm ngoài bản đồ hay vào ô cấm không hủy lệnh hiện
+tại. Phần này chỉ áp dụng cho mặt phẳng, chưa tính độ cao hoặc nối vào iOS.
+
+### Bản thử điều khiển iPhone/iPad
+
+Thư mục `ios/` là màn QA riêng: chạm để đi, kéo để xem bản đồ, chụm hai
+ngón để zoom, bấm **Dừng** để hủy phần đường còn lại. **Mở D2G** nhận
+mặt nạ trích xuất từ data của người chơi. Nếu không chọn tệp, màn thử dùng
+lưới nhỏ tự tạo, không nhúng bất kỳ bản đồ hay sprite gốc nào.
+
+Trên máy có Xcode:
+
+```sh
+cmake -S ios -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
+  -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+open build-ios/DeCheIIMovement.xcodeproj
+```
+
+GitHub Actions đóng gói bản QA **chưa ký** trong Artifacts nếu build thành
+công. Tệp đó chưa cài trực tiếp lên iPhone; không phải một bản phát hành.
+Bản thử chưa có sprite gốc, độ cao, nhiều quân hay cơ chế một trận đấu.
