@@ -10,6 +10,7 @@ on:
       - 'src/iso_controls.hpp'
       - 'src/terrain_grid.hpp'
       - 'src/unit_motion.hpp'
+      - 'src/sld_decode.*'
 permissions:
   contents: read
 jobs:

@@ -147,4 +147,6 @@ open build-ios/DeCheIIMovement.xcodeproj
 
 GitHub Actions đóng gói bản QA **chưa ký** trong Artifacts nếu build thành
 công. Tệp đó chưa cài trực tiếp lên iPhone; không phải một bản phát hành.
-Bản thử chưa có sprite gốc, độ cao, nhiều quân hay cơ chế một trận đấu.
+Nút **Mở SLD** nhận hình đơn vị từ tệp cục bộ và vẽ khung đầu tại đúng
+điểm neo của đơn vị. Không nhúng tệp SLD vào IPA. Chưa phát hoạt ảnh theo
+hướng đi, chưa có độ cao, nhiều quân hay cơ chế một trận đấu.

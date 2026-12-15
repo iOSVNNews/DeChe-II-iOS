@@ -3,6 +3,8 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "iso_controls.hpp"
 #include "terrain_grid.hpp"
+#include "sld_decode.hpp"
+#include <memory>
 
 using namespace deche2;
 
@@ -11,6 +13,7 @@ using namespace deche2;
 - (BOOL)loadGrid:(TerrainGrid)grid;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
+- (BOOL)setSprite:(const SldFrame &)frame;
 @end
 
 @implementation DEBoard {
@@ -19,6 +22,8 @@ using namespace deche2;
     IsoCamera _camera;
     CGSize _previousSize;
     BOOL _recenter;
+    UIImage *_sprite;
+    int _anchorX,_anchorY;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -103,6 +108,24 @@ using namespace deche2;
     if (self.report) self.report(_unit && _unit->state().walking ? @"Đang dừng" : @"Đã dừng");
 }
 
+- (BOOL)setSprite:(const SldFrame &)frame {
+    NSData *data=[NSData dataWithBytes:frame.pixels.data() length:frame.pixels.size()*sizeof(SldPixel)];
+    CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    if (!provider) return NO;
+    CGColorSpaceRef color=CGColorSpaceCreateDeviceRGB();
+    if (!color) { CGDataProviderRelease(provider);return NO; }
+    CGImageRef image=CGImageCreate(frame.width,frame.height,8,32,frame.width*4,color,
+                                   kCGImageAlphaLast,provider,nullptr,false,kCGRenderingIntentDefault);
+    CGColorSpaceRelease(color);
+    CGDataProviderRelease(provider);
+    if (!image) return NO;
+    _sprite=[UIImage imageWithCGImage:image];
+    CGImageRelease(image);
+    _anchorX=frame.anchor_x;_anchorY=frame.anchor_y;
+    [self setNeedsDisplay];
+    return YES;
+}
+
 - (void)drawRect:(CGRect)rect {
     (void)rect;
     if (!_unit) return;
@@ -147,6 +170,12 @@ using namespace deche2;
     const auto p=_camera.project(double(state.fixed.x)/UnitMotion::ticks_per_tile+.5,
                                  double(state.fixed.y)/UnitMotion::ticks_per_tile+.5);
     if (!p) return;
+    if (_sprite) {
+        const double scale=.52*_camera.zoom;
+        [_sprite drawInRect:CGRectMake(p->x-_anchorX*scale,p->y-_anchorY*scale,
+                                       _sprite.size.width*scale,_sprite.size.height*scale)];
+        return;
+    }
     const double r=7*std::sqrt(_camera.zoom);
     CGContextSetRGBFillColor(context,0,0,0,.55);
     CGContextFillEllipseInRect(context,CGRectMake(p->x-r*1.2,p->y-r*.45,r*2.4,r*.9));
@@ -163,6 +192,8 @@ using namespace deche2;
     UILabel *_status;
     CADisplayLink *_clock;
     CFTimeInterval _last,_carry;
+    BOOL _pickingSprite;
+    NSUInteger _spriteRequest;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -184,10 +215,13 @@ using namespace deche2;
     UIButton *open=[UIButton buttonWithType:UIButtonTypeSystem];
     [open setTitle:@"Mở D2G" forState:UIControlStateNormal];
     [open addTarget:self action:@selector(openMap) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *sprite=[UIButton buttonWithType:UIButtonTypeSystem];
+    [sprite setTitle:@"Mở SLD" forState:UIControlStateNormal];
+    [sprite addTarget:self action:@selector(openSprite) forControlEvents:UIControlEventTouchUpInside];
     UIButton *stop=[UIButton buttonWithType:UIButtonTypeSystem];
     [stop setTitle:@"Dừng" forState:UIControlStateNormal];
     [stop addTarget:self action:@selector(stopUnit) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[open,stop,_status]];
+    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[open,sprite,stop,_status]];
     bar.spacing=16;
     bar.alignment=UIStackViewAlignmentCenter;
     bar.translatesAutoresizingMaskIntoConstraints=NO;
@@ -198,6 +232,7 @@ using namespace deche2;
         [bar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
         [bar.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [open.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [sprite.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [stop.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [_board.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_board.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
@@ -236,7 +271,10 @@ using namespace deche2;
 
 - (void)stopUnit { [_board halt]; }
 
-- (void)openMap {
+- (void)openMap { [self openFile:NO]; }
+- (void)openSprite { [self openFile:YES]; }
+- (void)openFile:(BOOL)sprite {
+    _pickingSprite=sprite;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
     picker.delegate=self;
@@ -247,6 +285,26 @@ using namespace deche2;
     (void)controller;
     NSURL *url=urls.firstObject;
     if (!url) return;
+    if (_pickingSprite) {
+        const auto request=++_spriteRequest;
+        _status.text=@"Đang đọc SLD…";
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+            const BOOL access=[url startAccessingSecurityScopedResource];
+            std::optional<SldFrame> frame;
+            NSNumber *size=nil;
+            if ([url getResourceValue:&size forKey:NSURLFileSizeKey error:nullptr] &&
+                size && size.unsignedLongLongValue<=32u*1024*1024 && url.fileSystemRepresentation)
+                frame=decode_sld_frame(url.fileSystemRepresentation,0,true,nullptr,1024);
+            if (access) [url stopAccessingSecurityScopedResource];
+            auto result=std::make_shared<std::optional<SldFrame>>(std::move(frame));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self->_spriteRequest!=request) return;
+                self->_status.text=*result && [self->_board setSprite:**result] ?
+                    @"Đã mở hình quân · Khung đầu" : @"Không đọc được hình SLD";
+            });
+        });
+        return;
+    }
     const BOOL access=[url startAccessingSecurityScopedResource];
     NSFileHandle *file=[NSFileHandle fileHandleForReadingFromURL:url error:nullptr];
     NSData *bytes=[file readDataUpToLength:max_grid_bytes+1 error:nullptr];
