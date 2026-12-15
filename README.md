@@ -73,5 +73,6 @@ tệp cắt cụt, phiên bản chưa hỗ trợ và lớp vượt quá kích th
 chưa dựng hình. Repo không kèm sprite gốc.
 
 `deche2-sld --pam 0 path/to/unit_x1.sld > frame.pam` xuất ảnh RGBA của
-lớp hình chính ở frame độc lập. Chưa nối các frame phụ thuộc frame trước,
-bóng, lớp màu người chơi hoặc dựng hình trong game.
+lớp hình chính ở frame được chọn. Đọc lại các khung trước khi cần, kể cả
+khi vùng ảnh dịch chuyển. Chưa ghép bóng, lớp màu người chơi hay phát hoạt
+ảnh trong game.

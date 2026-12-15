@@ -44,8 +44,27 @@ with tempfile.TemporaryDirectory() as d:
     transparent = struct.pack("<HHI", 0, 0xffff, 0xffffffff)
     got = preview((4, 4), 0, (0, 0, 4, 4), b"\x00\x01", transparent)
     assert got.returncode == 0 and not any(got.stdout.split(b"ENDHDR\n")[1])
-    for mask, box, commands, blocks in [(128,(0,0,4,4),b"\0\1",rb), (0,(0,0,4,8),b"\0\1",rb),
+    for mask, box, commands, blocks in [(0,(0,0,4,8),b"\0\1",rb),
         (0,(0,0,4,4),b"\1\1",rb), (0,(0,0,4,4),b"\0\1",rb[:-1]),
         (0,(0,0,4,4),b"\0\0",rb)]:
         got=preview((4,4),mask,box,commands,blocks)
         assert got.returncode == 1 and got.stdout == b"", got
+
+
+    def image_frame(canvas, box, flags, idx, cmds, blocks):
+        data = struct.pack("<4HBBH", *box, flags, 0, len(cmds)//2) + cmds + blocks
+        return frame(*canvas, 0, 0, 1, idx) + layer(data)
+    extended_header = struct.pack("<4s4HI", b"SLDX", 4, 3, 0, 20, 0xff000000) + b"more"
+    key = image_frame((8, 4), (4, 0, 8, 4), 0, 0, b"\0\1", rb)
+    delta = image_frame((8, 4), (0, 0, 8, 4), 128, 1, b"\2\0", b"")
+    reset = image_frame((8, 4), (0, 0, 8, 4), 128, 0, b"\2\0", b"")
+    path.write_bytes(extended_header + key + delta + reset)
+    def at(index):
+        got = subprocess.run([sys.argv[1], "--pam", str(index), str(path)], capture_output=True)
+        assert got.returncode == 0, got
+        return got.stdout.split(b"ENDHDR\n")[1]
+    assert at(0) == at(1)
+    assert at(1)[16:20] == bytes((255,0,0,255)) and not any(at(1)[:16])
+    assert not any(at(2))
+    path.write_bytes(extended_header + delta + key + reset)
+    assert subprocess.run([sys.argv[1], "--pam", "0", str(path)], capture_output=True).returncode == 1
