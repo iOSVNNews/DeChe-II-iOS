@@ -104,3 +104,14 @@ D2G1 là mặt nạ thử nghiệm: 4 byte `D2G1`, chiều rộng và cao uint16
 little-endian, rồi mỗi ô một byte (1 đi được, 0 bị chặn), x tăng trước y.
 Chỉ hỗ trợ di chuyển bốn hướng cho một đơn vị đơn ô, không mô phỏng va chạm
 giữa các quân, kích thước công trình, hoặc toàn bộ luật đi lại của bản PC.
+
+Tạo mặt nạ D2G1 từ DAT và bản đồ DE **của bạn** bằng công cụ kiểm thử máy tính:
+
+```sh
+python -m pip install genieutils-py==0.1.2 AoE2ScenarioParser==0.9.9
+python tools/de_route_mask.py empires2_x2_p1.dat scenario.aoe2scenario terrain.d2g --civ Vietnamese --unit 1129
+```
+
+Script không chạy game, không ghi đè tệp cũ và không xuất nguyên bản đồ.
+Nó chỉ dùng trọng số địa hình dương trong DAT làm điều kiện đi thử;
+các quy tắc đường đi khác của game chưa được mô phỏng.
