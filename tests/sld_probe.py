@@ -86,6 +86,24 @@ with tempfile.TemporaryDirectory() as d:
     assert with_shadow(1)[16:20]==bytes((0,0,0,128))
     assert not any(at(1)[16:20])
 
+    def clip(first, count):
+        return subprocess.run([sys.argv[1],"--clip-check",str(first),str(count),str(path)],
+                              capture_output=True,text=True)
+    def digest(pixels):
+        h=14695981039346656037
+        for b in pixels:
+            h=((h^b)*1099511628211)&0xffffffffffffffff
+        return h
+    result=clip(0,2)
+    assert result.returncode==0 and result.stdout.splitlines()==[
+        f"8,4,0,0,{digest(with_shadow(i))}" for i in (0,1)],result
+    assert clip(1,1).stdout==result.stdout.splitlines(keepends=True)[1]
+    for first_index,count in [(0,0),(1,2),(0,65),(4294967295,1)]:
+        out=clip(first_index,count)
+        assert out.returncode==1 and not out.stdout,out
+    path.write_bytes(shadow_header+first+second[:-1])
+    assert clip(0,2).returncode==1 and not clip(0,2).stdout
+
     # Two marked texels (including index zero), then transparent mask texels.
     bits=0
     for index in range(16):

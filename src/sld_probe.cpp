@@ -11,6 +11,22 @@
 
 namespace fs=std::filesystem;
 int main(int argc, char **argv) {
+    if (argc==5 && std::string_view(argv[1])=="--clip-check") {
+        unsigned range[2]{};
+        for (unsigned i=0;i<2;++i) {
+            const std::string_view token(argv[2+i]);
+            const auto n=std::from_chars(token.data(),token.data()+token.size(),range[i]);
+            if (n.ec!=std::errc{} || n.ptr!=token.data()+token.size()) return 2;
+        }
+        const auto clip=deche2::decode_sld_clip(fs::u8path(argv[4]),range[0],range[1],true);
+        if (!clip) return 1;
+        for (const auto &frame:*clip) {
+            std::uint64_t hash=14695981039346656037ull;
+            for (const auto &p:frame.pixels) for (auto c:p) {hash^=c;hash*=1099511628211ull;}
+            std::cout<<frame.width<<','<<frame.height<<','<<frame.anchor_x<<','<<frame.anchor_y<<','<<hash<<'\n';
+        }
+        return std::cout ? 0:1;
+    }
     const bool print_frames = argc == 3 && std::string_view(argv[1]) == "--frames";
     int preview=-1;
     bool preview_arg=false;
@@ -23,7 +39,7 @@ int main(int argc, char **argv) {
         preview_arg=result.ec==std::errc{} && result.ptr==index.data()+index.size() && preview>=0;
     }
     if (argc != 2 && !print_frames && !preview_arg) {
-        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index | --pam-shadow frame-index] file.sld\n       deche2-sld --pam-team frame-index palette.rgb file.sld\n";
+        std::cerr << "Usage: deche2-sld [--frames | --pam frame-index | --pam-shadow frame-index] file.sld\n       deche2-sld --pam-team frame-index palette.rgb file.sld\n       deche2-sld --clip-check first count file.sld\n";
         return 2;
     }
     if (with_team) {

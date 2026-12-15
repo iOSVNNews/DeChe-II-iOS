@@ -20,4 +20,8 @@ struct SldFrame {
 std::optional<SldFrame> decode_sld_frame(const std::filesystem::path &path,int index,
                                          bool shadow,const SldPalette *palette=nullptr,
                                          unsigned max_dimension=4096);
+// One pass through the container; returns a complete clip or nothing.
+// Output RGBA is limited to 16 MiB for the entire clip.
+std::optional<std::vector<SldFrame>> decode_sld_clip(const std::filesystem::path &path,
+     unsigned first,unsigned count,bool shadow,unsigned max_dimension=1024);
 }

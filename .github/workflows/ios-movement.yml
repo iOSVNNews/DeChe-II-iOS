@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ios-movement.yml'
       - 'ios/**'
       - 'src/grid_route.hpp'
+      - 'src/animation_clock.hpp'
       - 'src/iso_controls.hpp'
       - 'src/terrain_grid.hpp'
       - 'src/unit_motion.hpp'

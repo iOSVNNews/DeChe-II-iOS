@@ -1,4 +1,5 @@
 #include "iso_controls.hpp"
+#include "animation_clock.hpp"
 #include "terrain_grid.hpp"
 #include <cstdlib>
 #include <iostream>
@@ -9,6 +10,18 @@ static void require(bool condition,const char *what) {
 }
 int main() {
     using namespace deche2;
+    AnimationClock animation;
+    animation.advance(.076,false);
+    require(animation.frame(8,.05)==1&&!animation.walking(),"idle clip progression");
+    animation.advance(.020,true);
+    require(animation.frame(8,.03333)==0&&animation.walking(),"move resets clip");
+    animation.advance(.1,true);
+    require(animation.frame(3,.03333)==0,"walk clip loops");
+    animation.advance(.04,true);
+    require(animation.frame(3,.03333)==1,"walk frame after loop");
+    animation.advance(.04,false);
+    require(animation.frame(8,.05)==0&&!animation.walking(),"stop resets idle clip");
+    require(animation.frame(0,.05)==0&&animation.frame(8,0)==0,"missing clip safe");
     const std::uint8_t d2g[]={'D','2','G','1',3,0,2,0,1,0,1,1,1,1};
     const auto parsed=parse_terrain_grid(d2g,sizeof(d2g));
     require(parsed && parsed->width==3 && parsed->height==2,"shared D2G payload");

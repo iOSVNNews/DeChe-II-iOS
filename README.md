@@ -147,6 +147,7 @@ open build-ios/DeCheIIMovement.xcodeproj
 
 GitHub Actions đóng gói bản QA **chưa ký** trong Artifacts nếu build thành
 công. Tệp đó chưa cài trực tiếp lên iPhone; không phải một bản phát hành.
-Nút **Mở SLD** nhận hình đơn vị từ tệp cục bộ và vẽ khung đầu tại đúng
-điểm neo của đơn vị. Không nhúng tệp SLD vào IPA. Chưa phát hoạt ảnh theo
-hướng đi, chưa có độ cao, nhiều quân hay cơ chế một trận đấu.
+Nút **Mở SLD** nhận tệp cục bộ cho tư thế **Đứng** và **Đi**. Với cung mây
+DE x1 đúng tên gốc, bản thử dùng 60 khung đứng và 30 khung đi của cùng
+một hướng, giữ neo theo từng khung. Tệp SLD khác chỉ thử khung đầu.
+Chưa tự xoay theo hướng đi, tính độ cao hoặc mô phỏng một trận đấu.

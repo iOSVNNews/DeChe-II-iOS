@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "iso_controls.hpp"
+#include "animation_clock.hpp"
 #include "terrain_grid.hpp"
 #include "sld_decode.hpp"
 #include <memory>
@@ -13,7 +14,8 @@ using namespace deche2;
 - (BOOL)loadGrid:(TerrainGrid)grid;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
-- (BOOL)setSprite:(const SldFrame &)frame;
+- (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking;
+- (void)animate:(double)dt;
 @end
 
 @implementation DEBoard {
@@ -22,8 +24,9 @@ using namespace deche2;
     IsoCamera _camera;
     CGSize _previousSize;
     BOOL _recenter;
-    UIImage *_sprite;
-    int _anchorX,_anchorY;
+    NSArray<UIImage *> *_poses[2];
+    std::vector<deche2::Point> _anchors[2];
+    AnimationClock _animation;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -108,22 +111,45 @@ using namespace deche2;
     if (self.report) self.report(_unit && _unit->state().walking ? @"Đang dừng" : @"Đã dừng");
 }
 
-- (BOOL)setSprite:(const SldFrame &)frame {
+static UIImage *makeSprite(const SldFrame &frame) {
     NSData *data=[NSData dataWithBytes:frame.pixels.data() length:frame.pixels.size()*sizeof(SldPixel)];
     CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
-    if (!provider) return NO;
+    if (!provider) return nil;
     CGColorSpaceRef color=CGColorSpaceCreateDeviceRGB();
-    if (!color) { CGDataProviderRelease(provider);return NO; }
+    if (!color) { CGDataProviderRelease(provider);return nil; }
     CGImageRef image=CGImageCreate(frame.width,frame.height,8,32,frame.width*4,color,
                                    kCGImageAlphaLast,provider,nullptr,false,kCGRenderingIntentDefault);
     CGColorSpaceRelease(color);
     CGDataProviderRelease(provider);
-    if (!image) return NO;
-    _sprite=[UIImage imageWithCGImage:image];
+    if (!image) return nil;
+    UIImage *sprite=[UIImage imageWithCGImage:image];
     CGImageRelease(image);
-    _anchorX=frame.anchor_x;_anchorY=frame.anchor_y;
+    return sprite;
+}
+
+- (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking {
+    if (frames.empty()) return NO;
+    NSMutableArray<UIImage *> *images=[NSMutableArray arrayWithCapacity:frames.size()];
+    std::vector<deche2::Point> anchors;
+    anchors.reserve(frames.size());
+    for (const auto &frame:frames) {
+        UIImage *sprite=makeSprite(frame);
+        if (!sprite) return NO;
+        [images addObject:sprite];
+        anchors.push_back({double(frame.anchor_x),double(frame.anchor_y)});
+    }
+    const int slot=walking?1:0;
+    _poses[slot]=[images copy];
+    _anchors[slot]=std::move(anchors);
+    _animation=AnimationClock{};
     [self setNeedsDisplay];
     return YES;
+}
+
+- (void)animate:(double)dt {
+    if (!_unit || (!_poses[0] && !_poses[1])) return;
+    _animation.advance(dt,_unit->state().walking);
+    [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect {
@@ -170,10 +196,15 @@ using namespace deche2;
     const auto p=_camera.project(double(state.fixed.x)/UnitMotion::ticks_per_tile+.5,
                                  double(state.fixed.y)/UnitMotion::ticks_per_tile+.5);
     if (!p) return;
-    if (_sprite) {
+    int pose=state.walking?1:0;
+    if (!_poses[pose]) pose=1-pose;
+    if (_poses[pose].count) {
+        const auto index=_animation.frame(_poses[pose].count,pose?.03333:.05);
+        const auto anchor=_anchors[pose][index];
+        UIImage *sprite=_poses[pose][index];
         const double scale=.52*_camera.zoom;
-        [_sprite drawInRect:CGRectMake(p->x-_anchorX*scale,p->y-_anchorY*scale,
-                                       _sprite.size.width*scale,_sprite.size.height*scale)];
+        [sprite drawInRect:CGRectMake(p->x-anchor.x*scale,p->y-anchor.y*scale,
+                                      sprite.size.width*scale,sprite.size.height*scale)];
         return;
     }
     const double r=7*std::sqrt(_camera.zoom);
@@ -192,7 +223,7 @@ using namespace deche2;
     UILabel *_status;
     CADisplayLink *_clock;
     CFTimeInterval _last,_carry;
-    BOOL _pickingSprite;
+    NSInteger _pickMode;
     NSUInteger _spriteRequest;
 }
 - (void)viewDidLoad {
@@ -261,20 +292,31 @@ using namespace deche2;
 
 - (void)frame:(CADisplayLink *)link {
     if (_last>0) {
-        _carry+=std::clamp(link.timestamp-_last,0.,.1)*48;
+        const double dt=std::clamp(link.timestamp-_last,0.,.1);
+        _carry+=dt*48;
         const auto ticks=static_cast<unsigned>(_carry);
         _carry-=ticks;
         [_board advance:ticks];
+        [_board animate:dt];
     }
     _last=link.timestamp;
 }
 
 - (void)stopUnit { [_board halt]; }
 
-- (void)openMap { [self openFile:NO]; }
-- (void)openSprite { [self openFile:YES]; }
-- (void)openFile:(BOOL)sprite {
-    _pickingSprite=sprite;
+- (void)openMap { [self openFile:0]; }
+- (void)openSprite {
+    UIAlertController *choice=[UIAlertController alertControllerWithTitle:@"Hình quân"
+        message:@"Chọn tệp SLD của tư thế cần thay." preferredStyle:UIAlertControllerStyleAlert];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Đứng" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { (void)action; [self openFile:1]; }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Đi" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { (void)action; [self openFile:2]; }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:choice animated:YES completion:nil];
+}
+- (void)openFile:(NSInteger)mode {
+    _pickMode=mode;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
     picker.delegate=self;
@@ -285,22 +327,30 @@ using namespace deche2;
     (void)controller;
     NSURL *url=urls.firstObject;
     if (!url) return;
-    if (_pickingSprite) {
+    if (_pickMode) {
+        const BOOL walking=_pickMode==2;
         const auto request=++_spriteRequest;
         _status.text=@"Đang đọc SLD…";
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
             const BOOL access=[url startAccessingSecurityScopedResource];
-            std::optional<SldFrame> frame;
+            std::optional<std::vector<SldFrame>> clip;
             NSNumber *size=nil;
             if ([url getResourceValue:&size forKey:NSURLFileSizeKey error:nullptr] &&
-                size && size.unsignedLongLongValue<=32u*1024*1024 && url.fileSystemRepresentation)
-                frame=decode_sld_frame(url.fileSystemRepresentation,0,true,nullptr,1024);
+                size && size.unsignedLongLongValue<=32u*1024*1024 && url.fileSystemRepresentation) {
+                const auto path=std::filesystem::path(url.fileSystemRepresentation);
+                NSString *name=url.lastPathComponent.lowercaseString;
+                const BOOL rattan=[name hasPrefix:@"u_arc_rattanarcher_"] &&
+                    [name hasSuffix:walking ? @"walka_x1.sld" : @"idlea_x1.sld"];
+                clip=decode_sld_clip(path,0,rattan ? (walking ? 30 : 60) : 1,true);
+            }
             if (access) [url stopAccessingSecurityScopedResource];
-            auto result=std::make_shared<std::optional<SldFrame>>(std::move(frame));
+            auto result=std::make_shared<std::optional<std::vector<SldFrame>>>(std::move(clip));
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (self->_spriteRequest!=request) return;
-                self->_status.text=*result && [self->_board setSprite:**result] ?
-                    @"Đã mở hình quân · Khung đầu" : @"Không đọc được hình SLD";
+                if (*result && [self->_board setClip:result->value() walking:walking]) {
+                    self->_status.text=[NSString stringWithFormat:@"Đã mở %lu khung (%@)",
+                         static_cast<unsigned long>(result->value().size()),walking ? @"đi" : @"đứng"];
+                } else self->_status.text=@"Không đọc được hình SLD";
             });
         });
         return;

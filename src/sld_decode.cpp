@@ -123,7 +123,9 @@ bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit
     return data==b.size();
 }
 using Palette=deche2::SldPalette;
-bool parse(const fs::path &path, std::ostream *report, bool print_frames, int preview, bool with_shadow, const Palette *palette, deche2::SldFrame *image,unsigned max_dimension) {
+bool parse(const fs::path &path, std::ostream *report, bool print_frames,
+           unsigned first,unsigned count,bool with_shadow,const Palette *palette,
+           std::vector<deche2::SldFrame> *images,unsigned max_dimension) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
     const auto size = fs::file_size(path, ec);
@@ -138,17 +140,18 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames, int pr
     // A compact v4 header ends at byte 14; full/extended headers start at 16+.
     if ((frame_start!=14 && frame_start<16) || frame_start>size || !frames ||
         frames>(size-frame_start)/12 || !r.skip(frame_start-common_header_bytes)) return false;
-    if (preview >= static_cast<int>(frames)) return false;
+    if (count && (count>64 || first>=frames || count>frames-first || !images)) return false;
+    const unsigned end=first+count;
+    std::uint64_t output_budget=count==1 && max_dimension==4096 ? 16u*1024*1024 : 4u*1024*1024; // RGBA pixels (16 MiB)
     Surface prior, current, prior_shadow, current_shadow, prior_team, current_team;
     std::uint64_t pixel_budget=256000000;
-    int anchor_x=0,anchor_y=0;
-    bool target_rendered=false, target_shadow=false, target_team=false;
     std::uint32_t layers = 0, max_width = 0, max_height = 0;
     for (std::uint32_t i = 0; i < frames; ++i) {
         if (!r.read(b.data(), 12)) return false;
         const auto w = u16(&b[0]), h = u16(&b[2]);
         const int x = i16(&b[4]), y = i16(&b[6]);
-        if (preview==static_cast<int>(i)) {anchor_x=x;anchor_y=y;}
+        const bool selected=count && i>=first && i<end;
+        bool target_rendered=false, target_shadow=false, target_team=false;
         const auto flags = b[8];
         const auto frame_id = u16(&b[10]);
         if (flags & 0xe0) return false;
@@ -160,7 +163,7 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames, int pr
             const std::uint64_t length = u32(b.data());
             if (length < 4) return false;
             const auto padded=(length+3)&~3ull;
-            if (preview>=static_cast<int>(i) && (bit==1 || (bit==2 && with_shadow) || (bit==16 && palette))) {
+            if (count && i<end && (bit==1 || (bit==2 && with_shadow) || (bit==16 && palette))) {
                 const bool shadow=bit==2, team=bit==16;
                 auto &previous=team ? prior_team : shadow ? prior_shadow : prior;
                 auto &next=team ? current_team : shadow ? current_shadow : current;
@@ -173,7 +176,7 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames, int pr
                 if (!r.read(data.data(),data.size()) || !r.skip(padded-length) ||
                     !render_main(data,w,h,frame_id!=0,previous,next,bit,team && (flags&1) ? &prior : nullptr)) return false;
                 std::swap(previous,next);
-                if (preview==static_cast<int>(i)) {
+                if (selected) {
                     if (team) target_team=true;
                     else if (shadow) target_shadow=true;
                     else target_rendered=true;
@@ -184,32 +187,34 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames, int pr
         if (report && print_frames) *report << "frame=" << i << " id=" << frame_id << " width=" << w
                                     << " height=" << h << " hotspot_x=" << x << " hotspot_y=" << y
                                     << " layer_mask=" << unsigned(flags) << '\n';
+        if (selected) {
+            if (!target_rendered || prior.rgba.empty() || prior.rgba.size()>output_budget) return false;
+            output_budget-=prior.rgba.size();
+            // Keep the uncomposited prior for deltas in subsequent frames.
+            auto rgba=prior.rgba;
+            if (target_team && palette) {
+                for (std::size_t j=0;j<rgba.size();++j) {
+                    const auto &mask=prior_team.rgba[j];
+                    auto &p=rgba[j];
+                    if (!mask[3] || !p[3]) continue;
+                    for (unsigned c=0;c<3;++c) p[c]=(*palette)[3*mask[0]+c];
+                }
+            }
+            if (target_shadow && prior_shadow.w==prior.w && prior_shadow.h==prior.h) {
+                for (std::size_t j=0;j<rgba.size();++j) {
+                    auto &p=rgba[j];
+                    const unsigned a=p[3], b=prior_shadow.rgba[j][3], behind=(255-a)*b;
+                    const unsigned total=255*a+behind;
+                    if (!total) continue;
+                    for (unsigned c=0;c<3;++c) p[c]=Byte((255*a*p[c]+total/2)/total);
+                    p[3]=Byte((total+127)/255);
+                }
+            }
+            images->push_back({prior.w,prior.h,x,y,std::move(rgba)});
+        }
     }
     if (r.offset != size) return false;
-    if (preview>=0) {
-        if (!target_rendered || prior.rgba.empty()) return false;
-        if (target_team && palette) {
-            for (std::size_t i=0;i<prior.rgba.size();++i) {
-                const auto &mask=prior_team.rgba[i];
-                auto &p=prior.rgba[i];
-                if (!mask[3] || !p[3]) continue;
-                for (unsigned c=0;c<3;++c) p[c]=(*palette)[3*mask[0]+c];
-            }
-        }
-        if (target_shadow && prior_shadow.w==prior.w && prior_shadow.h==prior.h) {
-            for (std::size_t i=0;i<prior.rgba.size();++i) {
-                auto &p=prior.rgba[i];
-                const unsigned a=p[3], b=prior_shadow.rgba[i][3], behind=(255-a)*b;
-                const unsigned total=255*a+behind;
-                if (!total) continue;
-                for (unsigned c=0;c<3;++c) p[c]=Byte((255*a*p[c]+total/2)/total);
-                p[3]=Byte((total+127)/255);
-            }
-        }
-        if (!image) return false;
-        *image={prior.w,prior.h,anchor_x,anchor_y,std::move(prior.rgba)};
-        return true;
-    }
+    if (count) return images->size()==count;
     if (report) *report << "version=4 frames=" << frames << " layers=" << layers
               << " max_width=" << max_width << " max_height=" << max_height << '\n';
     return !report || bool(*report);
@@ -218,11 +223,19 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames, int pr
 
 namespace deche2 {
 bool inspect_sld(const fs::path &path,std::ostream &out,bool print_frames) {
-    return parse(path,&out,print_frames,-1,false,nullptr,nullptr,4096);
+    return parse(path,&out,print_frames,0,0,false,nullptr,nullptr,4096);
 }
 std::optional<SldFrame> decode_sld_frame(const fs::path &path,int index,bool shadow,const SldPalette *palette,unsigned max_dimension) {
-    SldFrame image{};
-    if (index<0 || !parse(path,nullptr,false,index,shadow,palette,&image,max_dimension)) return std::nullopt;
-    return image;
+    std::vector<SldFrame> frames;
+    if (index<0 || !parse(path,nullptr,false,unsigned(index),1,shadow,palette,&frames,max_dimension))
+        return std::nullopt;
+    return std::move(frames.front());
+}
+std::optional<std::vector<SldFrame>> decode_sld_clip(const fs::path &path,unsigned first,unsigned count,
+                                                    bool shadow,unsigned max_dimension) {
+    std::vector<SldFrame> frames;
+    if (!count || !parse(path,nullptr,false,first,count,shadow,nullptr,&frames,max_dimension))
+        return std::nullopt;
+    return frames;
 }
 }
