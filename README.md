@@ -63,3 +63,11 @@ không nhận link hoặc trùng tên khác hoa/thường, và chỉ đổi tên
 tạm thành phiên bản mới sau khi DAT đạt kiểm tra. Nó không ghi đè bản cũ.
 Chỉ chạy với thư mục đích do ứng dụng/người dùng quản lý. Kết quả thành
 công không xác nhận bản game đã đủ sprite, âm thanh hay chạy được.
+
+### Kiểm tra sprite Definitive Edition
+
+`deche2-sld --frames path/to/unit_x1.sld` kiểm tra bảng frame SLD v4,
+đọc kích thước, điểm neo có dấu và các lớp theo từng frame. Công cụ từ chối
+tệp cắt cụt, phiên bản chưa hỗ trợ và lớp vượt quá kích thước tệp.
+Đây là bộ kiểm tra cấu trúc theo [tài liệu định dạng của openage](https://github.com/SFTtech/openage/blob/master/doc/media/sld-files.md),
+chưa giải mã pixel hay dựng hình. Repo không kèm sprite gốc.
