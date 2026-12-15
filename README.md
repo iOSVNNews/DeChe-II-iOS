@@ -115,3 +115,13 @@ python tools/de_route_mask.py empires2_x2_p1.dat scenario.aoe2scenario terrain.d
 Script không chạy game, không ghi đè tệp cũ và không xuất nguyên bản đồ.
 Nó chỉ dùng trọng số địa hình dương trong DAT làm điều kiện đi thử;
 các quy tắc đường đi khác của game chưa được mô phỏng.
+
+Lớp C++ `UnitMotion` nhận lệnh đi và cập nhật vị trí theo nhịp cố định.
+Lệnh đổi hướng giữa một ô không kéo quân giật về điểm xuất phát; lệnh
+đến ô cấm không hủy đường đi đang thực hiện. Đây là mô phỏng một đơn vị,
+chưa có giao diện điều khiển và chưa dùng tốc độ gốc cho từng loại quân.
+
+`deche2-route --replay terrain.d2g 155 10 move 157 10 tick 8 stop tick 8`
+chạy chuỗi lệnh kiểm thử. Mỗi dòng ghi lệnh, đã chấp nhận (0/1), x, y
+(theo 1/16 ô) và trạng thái đang đi (0/1). Lệnh dừng giữa ô cho đơn vị
+đi hết phần đường đang bước rồi dừng; chưa phải chế độ phát lại trận đấu.

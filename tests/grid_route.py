@@ -27,3 +27,15 @@ with tempfile.TemporaryDirectory() as d:
     wide=240
     p=run(payload(wide,wide,[1]*(wide*wide)),[0,0,239,239])
     assert p.returncode==0 and len(p.stdout.splitlines())==479
+
+    f.write_bytes(grid)
+    def replay(*args):
+        return subprocess.run([sys.argv[1],"--replay",str(f),*map(str,args)],capture_output=True,text=True)
+    p=replay(0,0,"move",2,0,"tick",8,"move",1,0,"move",2,1,"tick",16,"stop","tick",8)
+    assert p.returncode==0 and p.stdout.splitlines()==[
+        "move,1,0,0,1","tick,1,0,8,1","move,0,0,8,1","move,1,0,8,1",
+        "tick,1,8,16,1","stop,1,8,16,1","tick,1,16,16,0"],p
+    for invalid in [(0,0),(0,0,"tick",-1),(0,0,"move",2),(0,0,"dance"),(0,0,"stop","tick")]:
+        p=replay(*invalid)
+        assert p.returncode==2 and not p.stdout,p
+    assert replay(1,0,"stop").returncode==1
