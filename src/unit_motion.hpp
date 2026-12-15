@@ -43,6 +43,8 @@ public:
         }
     }
 
+    Tile target() const {return path_.back();}
+
     UnitState state() const {
         const auto next=walking() ? path_[index_+1] : last_;
         const auto p=[](int a,int b,unsigned phase) {

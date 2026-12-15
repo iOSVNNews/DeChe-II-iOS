@@ -137,6 +137,11 @@ ngón để zoom, bấm **Dừng** để hủy phần đường còn lại. **M�
 mặt nạ trích xuất từ data của người chơi. Nếu không chọn tệp, màn thử dùng
 lưới nhỏ tự tạo, không nhúng bất kỳ bản đồ hay sprite gốc nào.
 
+Bản mẫu tạo tối đa năm quân ở các ô liên thông. Chạm một quân để chọn
+riêng, giữ để thêm/bỏ chọn, hoặc bấm **Chọn hết**. Chạm đất ra lệnh cho
+nhóm; mỗi quân nhận một đích gần nhau nhưng khác ô. **Dừng** chỉ tác động
+quân đang chọn. Đây chưa phải hệ thống đội hình và va chạm đầy đủ.
+
 Trên máy có Xcode:
 
 ```sh

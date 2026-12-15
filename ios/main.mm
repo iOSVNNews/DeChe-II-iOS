@@ -1,9 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#include "iso_controls.hpp"
-#include "animation_clock.hpp"
-#include "terrain_grid.hpp"
+#include "squad.hpp"
 #include "sld_decode.hpp"
 #include <memory>
 
@@ -14,19 +12,19 @@ using namespace deche2;
 - (BOOL)loadGrid:(TerrainGrid)grid;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
+- (void)selectAll;
 - (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking;
 - (void)animate:(double)dt;
 @end
 
 @implementation DEBoard {
     TerrainGrid _grid;
-    std::optional<UnitMotion> _unit;
+    std::optional<Squad> _squad;
     IsoCamera _camera;
     CGSize _previousSize;
     BOOL _recenter;
     NSArray<UIImage *> *_poses[2];
     std::vector<deche2::Point> _anchors[2];
-    AnimationClock _animation;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -36,7 +34,11 @@ using namespace deche2;
         self.multipleTouchEnabled=YES;
         self.accessibilityIdentifier=@"movement-board";
         _camera={{0,0},18,9,1};
-        [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap:)]];
+        auto *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap:)];
+        auto *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(toggleUnit:)];
+        [tap requireGestureRecognizerToFail:hold];
+        [self addGestureRecognizer:tap];
+        [self addGestureRecognizer:hold];
         [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)]];
         [self addGestureRecognizer:[[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinch:)]];
     }
@@ -44,10 +46,10 @@ using namespace deche2;
 }
 
 - (BOOL)loadGrid:(TerrainGrid)grid {
-    auto spawn=center_spawn(grid);
-    if (!spawn) return NO;
+    auto squad=Squad::create(grid,5);
+    if (!squad) return NO;
     _grid=std::move(grid);
-    _unit.emplace(*spawn);
+    _squad=std::move(squad);
     _camera.zoom=1;
     _recenter=YES;
     [self setNeedsLayout];
@@ -58,8 +60,8 @@ using namespace deche2;
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize size=self.bounds.size;
-    if (_recenter && _unit && size.width>0 && size.height>0) {
-        auto tile=_unit->state().last_tile;
+    if (_recenter && _squad && size.width>0 && size.height>0) {
+        auto tile=_squad->units().front().movement.state().last_tile;
         _camera.origin={size.width/2-(tile.x-tile.y)*_camera.half_width*_camera.zoom,
                         size.height/2-(tile.x+tile.y+1)*_camera.half_height*_camera.zoom};
         _recenter=NO;
@@ -70,15 +72,49 @@ using namespace deche2;
     _previousSize=size;
 }
 
+- (void)selectionChanged {
+    [self setNeedsDisplay];
+    if (self.report && _squad) self.report([NSString stringWithFormat:@"Đã chọn %u quân",_squad->count_selected()]);
+}
+
 - (void)tap:(UITapGestureRecognizer *)sender {
-    if (!_unit || sender.state!=UIGestureRecognizerStateRecognized) return;
-    const auto p=[sender locationInView:self];
-    const auto result=move_on_tap(*_unit,_camera,{p.x,p.y},_grid.width,_grid.height,_grid.mask,262144);
-    if (self.report) {
-        if (!result) self.report(@"Ngoài bản đồ");
-        else if (*result!=RouteStatus::found) self.report(@"Không có đường tới ô này");
-        else self.report(_unit->state().walking ? @"Đang di chuyển" : @"Đã đến đích");
+    if (!_squad || sender.state!=UIGestureRecognizerStateRecognized) return;
+    const CGPoint point=[sender locationInView:self];
+    if (const auto index=unit_at(*_squad,_camera,{point.x,point.y})) {
+        _squad->select(*index,false);
+        [self selectionChanged];
+        return;
     }
+    const auto tile=_camera.tile_at({point.x,point.y},_grid.width,_grid.height);
+    const auto order=tile ? _squad->issue(_grid,*tile) : GroupOrder{GroupOrderStatus::outside,0};
+    if (!self.report) return;
+    switch (order.status) {
+        case GroupOrderStatus::outside: self.report(@"Ngoài bản đồ"); break;
+        case GroupOrderStatus::blocked: self.report(@"Ô này không đi được"); break;
+        case GroupOrderStatus::nothing_selected: self.report(@"Hãy chọn quân trước"); break;
+        case GroupOrderStatus::unreachable: self.report(@"Không có đường tới ô này"); break;
+        case GroupOrderStatus::partial:
+            self.report([NSString stringWithFormat:@"%u/%u quân nhận lệnh",order.accepted,_squad->count_selected()]);
+            break;
+        case GroupOrderStatus::accepted:
+            self.report([NSString stringWithFormat:@"%u quân nhận lệnh",order.accepted]);
+            break;
+    }
+}
+
+- (void)toggleUnit:(UILongPressGestureRecognizer *)sender {
+    if (!_squad || sender.state!=UIGestureRecognizerStateBegan) return;
+    const CGPoint point=[sender locationInView:self];
+    if (const auto index=unit_at(*_squad,_camera,{point.x,point.y})) {
+        _squad->select(*index,true);
+        [self selectionChanged];
+    }
+}
+
+- (void)selectAll {
+    if (!_squad) return;
+    _squad->select_all();
+    [self selectionChanged];
 }
 
 - (void)pan:(UIPanGestureRecognizer *)sender {
@@ -100,15 +136,16 @@ using namespace deche2;
 }
 
 - (void)advance:(unsigned)ticks {
-    if (!_unit || !ticks || !_unit->state().walking) return;
-    _unit->tick(ticks);
+    if (!_squad || !ticks || !_squad->walking()) return;
+    _squad->advance(ticks);
     [self setNeedsDisplay];
-    if (!_unit->state().walking && self.report) self.report(@"Đã dừng");
+    if (!_squad->walking() && self.report) self.report(@"Đã dừng");
 }
 
 - (void)halt {
-    if (_unit) _unit->stop();
-    if (self.report) self.report(_unit && _unit->state().walking ? @"Đang dừng" : @"Đã dừng");
+    if (!_squad) return;
+    _squad->halt_selected();
+    if (self.report) self.report(_squad->count_selected() ? @"Đã gửi lệnh dừng" : @"Chưa chọn quân");
 }
 
 static UIImage *makeSprite(const SldFrame &frame) {
@@ -141,20 +178,20 @@ static UIImage *makeSprite(const SldFrame &frame) {
     const int slot=walking?1:0;
     _poses[slot]=[images copy];
     _anchors[slot]=std::move(anchors);
-    _animation=AnimationClock{};
+    if (_squad) _squad->reset_animation();
     [self setNeedsDisplay];
     return YES;
 }
 
 - (void)animate:(double)dt {
-    if (!_unit || (!_poses[0] && !_poses[1])) return;
-    _animation.advance(dt,_unit->state().walking);
+    if (!_squad || (!_poses[0] && !_poses[1])) return;
+    _squad->animate(dt);
     [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect {
     (void)rect;
-    if (!_unit) return;
+    if (!_squad) return;
     CGContextRef context=UIGraphicsGetCurrentContext();
     if (!context) return;
     const CGSize s=self.bounds.size;
@@ -192,26 +229,36 @@ static UIImage *makeSprite(const SldFrame &frame) {
         CGContextSetLineWidth(context,.65);
         CGContextDrawPath(context,kCGPathFillStroke);
     }
-    const auto state=_unit->state();
-    const auto p=_camera.project(double(state.fixed.x)/UnitMotion::ticks_per_tile+.5,
-                                 double(state.fixed.y)/UnitMotion::ticks_per_tile+.5);
-    if (!p) return;
-    int pose=state.walking?1:0;
-    if (!_poses[pose]) pose=1-pose;
-    if (_poses[pose].count) {
-        const auto index=_animation.frame(_poses[pose].count,pose?.03333:.05);
-        const auto anchor=_anchors[pose][index];
-        UIImage *sprite=_poses[pose][index];
-        const double scale=.52*_camera.zoom;
-        [sprite drawInRect:CGRectMake(p->x-anchor.x*scale,p->y-anchor.y*scale,
-                                      sprite.size.width*scale,sprite.size.height*scale)];
-        return;
+    using Visible=std::pair<const SquadUnit *,deche2::Point>;
+    std::vector<Visible> visible;
+    for (const auto &u:_squad->units()) {
+        const auto p=unit_screen_point(_camera,u);
+        if (p) visible.emplace_back(&u,*p);
     }
-    const double r=7*std::sqrt(_camera.zoom);
-    CGContextSetRGBFillColor(context,0,0,0,.55);
-    CGContextFillEllipseInRect(context,CGRectMake(p->x-r*1.2,p->y-r*.45,r*2.4,r*.9));
-    CGContextSetRGBFillColor(context,.96,.69,.31,1);
-    CGContextFillEllipseInRect(context,CGRectMake(p->x-r,p->y-r*2,r*2,r*2));
+    std::stable_sort(visible.begin(),visible.end(),[](const auto &a,const auto &b){return a.second.y<b.second.y;});
+    for (const auto &[unit,p]:visible) {
+        const double r=7*std::sqrt(_camera.zoom);
+        if (unit->selected) {
+            CGContextSetRGBStrokeColor(context,1,.86,.45,1);
+            CGContextSetLineWidth(context,1.5);
+            CGContextStrokeEllipseInRect(context,CGRectMake(p.x-r*1.5,p.y-r*.6,r*3,r*1.2));
+        }
+        int pose=unit->movement.state().walking?1:0;
+        if (!_poses[pose]) pose=1-pose;
+        if (_poses[pose].count) {
+            const auto index=unit->animation.frame(_poses[pose].count,pose?.03333:.05);
+            const auto anchor=_anchors[pose][index];
+            UIImage *sprite=_poses[pose][index];
+            const double scale=.52*_camera.zoom;
+            [sprite drawInRect:CGRectMake(p.x-anchor.x*scale,p.y-anchor.y*scale,
+                                          sprite.size.width*scale,sprite.size.height*scale)];
+            continue;
+        }
+        CGContextSetRGBFillColor(context,0,0,0,.55);
+        CGContextFillEllipseInRect(context,CGRectMake(p.x-r*1.2,p.y-r*.45,r*2.4,r*.9));
+        CGContextSetRGBFillColor(context,.96,.69,.31,1);
+        CGContextFillEllipseInRect(context,CGRectMake(p.x-r,p.y-r*2,r*2,r*2));
+    }
 }
 @end
 
@@ -238,7 +285,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
     _status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     _status.adjustsFontForContentSizeCategory=YES;
     _status.numberOfLines=0;
-    _status.text=@"Bản đồ mẫu · Chạm để đi";
+    _status.text=@"Chạm để chọn · Giữ để thêm quân";
     _status.accessibilityIdentifier=@"movement-status";
     __weak UILabel *status=_status;
     _board.report=^(NSString *message) { status.text=message; };
@@ -252,9 +299,15 @@ static UIImage *makeSprite(const SldFrame &frame) {
     UIButton *stop=[UIButton buttonWithType:UIButtonTypeSystem];
     [stop setTitle:@"Dừng" forState:UIControlStateNormal];
     [stop addTarget:self action:@selector(stopUnit) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[open,sprite,stop,_status]];
-    bar.spacing=16;
-    bar.alignment=UIStackViewAlignmentCenter;
+    UIButton *all=[UIButton buttonWithType:UIButtonTypeSystem];
+    [all setTitle:@"Chọn hết" forState:UIControlStateNormal];
+    [all addTarget:self action:@selector(selectAllUnits) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[open,sprite,all,stop]];
+    actions.distribution=UIStackViewDistributionFillEqually;
+    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[actions,_status]];
+    bar.axis=UILayoutConstraintAxisVertical;
+    bar.spacing=4;
+    bar.alignment=UIStackViewAlignmentFill;
     bar.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:bar];
     auto *safe=self.view.safeAreaLayoutGuide;
@@ -265,6 +318,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
         [open.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [sprite.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [stop.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [all.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [_board.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_board.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_board.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
@@ -303,6 +357,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
 }
 
 - (void)stopUnit { [_board halt]; }
+- (void)selectAllUnits { [_board selectAll]; }
 
 - (void)openMap { [self openFile:0]; }
 - (void)openSprite {
