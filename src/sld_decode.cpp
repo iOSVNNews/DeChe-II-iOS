@@ -4,6 +4,7 @@
 #include <array>
 #include "sld_decode.hpp"
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -23,13 +24,16 @@ struct Reader {
     std::ifstream in;
     std::uint64_t length;
     std::uint64_t offset = 0;
+    const Byte *memory=nullptr;
     bool read(Byte *p, std::size_t n) {
-        if (n > length - offset || !in.read(reinterpret_cast<char *>(p), n)) return false;
+        if (n > length - offset) return false;
+        if (memory) { if(n) std::memcpy(p,memory+offset,n); }
+        else if (!in.read(reinterpret_cast<char *>(p), n)) return false;
         offset += n;
         return true;
     }
     bool skip(std::uint64_t n) {
-        if (n > length - offset || !in.seekg(static_cast<std::streamoff>(n), std::ios::cur)) return false;
+        if (n > length - offset || (!memory && !in.seekg(static_cast<std::streamoff>(n), std::ios::cur))) return false;
         offset += n;
         return true;
     }
@@ -123,15 +127,12 @@ bool render_main(const std::vector<Byte> &b, unsigned w, unsigned h, bool permit
     return data==b.size();
 }
 using Palette=deche2::SldPalette;
-bool parse(const fs::path &path, std::ostream *report, bool print_frames,
+bool parse_reader(Reader r, std::ostream *report, bool print_frames,
            const std::vector<unsigned> &wanted,bool with_shadow,const Palette *palette,
            std::vector<deche2::SldFrame> *images,unsigned max_dimension) {
-    std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
-    const auto size = fs::file_size(path, ec);
     constexpr std::uint64_t common_header_bytes=12;
-    if (ec || size < 14 || size > (1ull << 30)) return false;
-    Reader r{std::ifstream(path, std::ios::binary), size};
+    const auto size=r.length;
+    if(size<14||size>(1ull<<30))return false;
     std::array<Byte, 16> b{};
     if (!r.read(b.data(), common_header_bytes) || b[0] != 'S' || b[1] != 'L' ||
         b[2] != 'D' || b[3] != 'X' || u16(&b[4]) != 4) return false;
@@ -224,6 +225,16 @@ bool parse(const fs::path &path, std::ostream *report, bool print_frames,
               << " max_width=" << max_width << " max_height=" << max_height << '\n';
     return !report || bool(*report);
 }
+bool parse(const fs::path &path,std::ostream *report,bool print_frames,
+           const std::vector<unsigned> &wanted,bool with_shadow,const Palette *palette,
+           std::vector<deche2::SldFrame> *images,unsigned max_dimension) {
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::symlink_status(path,ec))||ec)return false;
+    const auto size=fs::file_size(path,ec);
+    if(ec)return false;
+    return parse_reader(Reader{std::ifstream(path,std::ios::binary),size},report,
+        print_frames,wanted,with_shadow,palette,images,max_dimension);
+}
 }
 
 namespace deche2 {
@@ -248,6 +259,13 @@ std::optional<std::vector<SldFrame>> decode_sld_samples(const fs::path &path,con
     std::vector<SldFrame> frames;
     if (indices.empty() || !parse(path,nullptr,false,indices,shadow,nullptr,&frames,max_dimension))
         return std::nullopt;
+    return frames;
+}
+std::optional<std::vector<SldFrame>> decode_sld_samples(const std::uint8_t *data,std::size_t size,
+    const std::vector<unsigned> &indices,bool shadow,unsigned max_dimension) {
+    std::vector<SldFrame> frames;
+    if(!data||indices.empty()||!parse_reader(Reader{std::ifstream{},size,0,data},nullptr,
+        false,indices,shadow,nullptr,&frames,max_dimension))return {};
     return frames;
 }
 }

@@ -222,8 +222,10 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g,const BoardViewport &viewp
 }
 - (void)train {
     switch(_match->train()){
-        case SkirmishTrial::Train::accepted:_hint.text=@"Đã trừ 50 lương và xếp hàng một quân.";break;
+        case SkirmishTrial::Train::accepted:_hint.text=@"Nhà lính đã nhận lệnh tạo quân. Đã trừ 50 lương.";break;
         case SkirmishTrial::Train::insufficient:_hint.text=@"Chưa đủ 50 lương.";break;
+        case SkirmishTrial::Train::barracks_needed:_hint.text=@"Xây nhà lính trước khi tạo quân.";break;
+        case SkirmishTrial::Train::barracks_building:_hint.text=@"Chờ nhà lính xây xong.";break;
         case SkirmishTrial::Train::busy:_hint.text=@"Đã có quân trong hàng chờ.";break;
         case SkirmishTrial::Train::at_limit:_hint.text=@"Đã đạt giới hạn của trận thử.";break;
         case SkirmishTrial::Train::ended:break;

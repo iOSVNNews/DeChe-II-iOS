@@ -4,8 +4,14 @@
 #define CHECK(x) do{if(!(x)){std::cerr<<__LINE__<<": "<<#x<<"\n";return 1;}}while(0)
 using namespace deche2;
 int main(){
-    auto s=SkirmishTrial::demo();
+    auto s=*SkirmishTrial::create(EconomyTrial::demo(),
+        {{{2,4},TrialSide::player,36,8},{{8,5},TrialSide::rival,20,4},
+         {{9,5},TrialSide::rival,20,4}},2000);
     CHECK(!s.move(1,{2,2}) && !s.attack(0,0) && !s.attack(0,21));
+    CHECK(s.train()==SkirmishTrial::Train::barracks_needed);
+    CHECK(s.place_barracks({3,6})==SkirmishTrial::Build::accepted);
+    CHECK(s.train()==SkirmishTrial::Train::barracks_building && s.economy().state().food==45);
+    s.tick(SkirmishTrial::barracks_time);
     CHECK(s.train()==SkirmishTrial::Train::insufficient);
     CHECK(s.gather());
     for(int n=0;s.economy().state().food<50 && n<350;++n)s.tick();
@@ -59,6 +65,30 @@ int main(){
     CHECK(build.barracks()->remaining==1);
     build.tick();
     CHECK(build.barracks()->remaining==0 && build.gather());
+
+    // All eight exits may be occupied. Releasing one must deliver exactly one
+    // paid soldier from the building perimeter, not somewhere near town.
+    TerrainGrid ring{10,10,std::vector<std::uint8_t>(100,1)};
+    auto rich=EconomyTrial::create(ring,{3,2},{8,1},{1,1},100,0);
+    CHECK(rich);
+    auto queue=SkirmishTrial::create(*rich,
+        {{{4,2},TrialSide::player},{{5,3},TrialSide::player},{{5,4},TrialSide::player},
+         {{4,5},TrialSide::player},{{3,5},TrialSide::player},{{2,4},TrialSide::player},
+         {{2,3},TrialSide::player},{{9,9},TrialSide::rival}},2000);
+    CHECK(queue && queue->place_barracks({3,3})==SkirmishTrial::Build::accepted);
+    CHECK(queue->train()==SkirmishTrial::Train::barracks_building);
+    queue->tick(SkirmishTrial::barracks_time);
+    CHECK(queue->train()==SkirmishTrial::Train::accepted);
+    queue->tick(SkirmishTrial::train_time+100);
+    CHECK(queue->blocked_spawn() && queue->fighters().size()==8);
+    CHECK(queue->train()==SkirmishTrial::Train::busy && queue->economy().state().food==50);
+    CHECK(queue->move(1,{6,3}));
+    queue->tick(UnitMotion::ticks_per_tile+3);
+    CHECK(!queue->training() && queue->fighters().size()==9);
+    const auto arrived=queue->fighters().back().motion.state().last_tile;
+    CHECK(arrived.x==5 && arrived.y==3 && queue->economy().state().food==50);
+    queue->tick(100);
+    CHECK(queue->fighters().size()==9 && queue->economy().state().food==50);
 
     // Suspended clock cannot let an unattended test match advance.
     auto paused=SkirmishTrial::demo();

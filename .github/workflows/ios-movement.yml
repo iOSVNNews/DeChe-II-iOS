@@ -14,6 +14,12 @@ on:
       - 'src/squad.hpp'
       - 'src/rattan_directions.hpp'
       - 'src/sld_decode.*'
+      - 'src/active_frame_clock.hpp'
+      - 'src/board_viewport.hpp'
+      - 'src/data_pack.hpp'
+      - 'src/economy_trial.hpp'
+      - 'src/skirmish_map.hpp'
+      - 'src/skirmish_trial.hpp'
 permissions:
   contents: read
 jobs:

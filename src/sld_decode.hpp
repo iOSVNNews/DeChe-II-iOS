@@ -28,4 +28,7 @@ std::optional<std::vector<SldFrame>> decode_sld_clip(const std::filesystem::path
 // but not retained. Uses the same clip budget.
 std::optional<std::vector<SldFrame>> decode_sld_samples(const std::filesystem::path &path,
      const std::vector<unsigned> &indices,bool shadow,unsigned max_dimension=1024);
+std::optional<std::vector<SldFrame>> decode_sld_samples(const std::uint8_t *data,std::size_t size,
+    const std::vector<unsigned> &indices,bool shadow,unsigned max_dimension=1024);
+
 }

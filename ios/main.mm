@@ -4,6 +4,7 @@
 #import "economy_view.h"
 #import "skirmish_view.h"
 #include "active_frame_clock.hpp"
+#include "data_pack.hpp"
 #include "squad.hpp"
 #include "rattan_directions.hpp"
 #include "sld_decode.hpp"
@@ -14,6 +15,7 @@ using namespace deche2;
 @interface DEBoard : UIView
 @property(nonatomic,copy) void (^report)(NSString *);
 - (BOOL)loadGrid:(TerrainGrid)grid;
+- (BOOL)loadPack:(deche2::DecodedTrialPack &)pack;
 - (TerrainGrid)copyGrid;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
@@ -177,19 +179,35 @@ static UIImage *makeSprite(const SldFrame &frame) {
     return sprite;
 }
 
-- (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking {
-    if (frames.empty()) return NO;
+static NSArray<UIImage *> *makeClip(const std::vector<SldFrame> &frames,
+                                   std::vector<deche2::Point> &anchors) {
+    if (frames.empty()) return nil;
     NSMutableArray<UIImage *> *images=[NSMutableArray arrayWithCapacity:frames.size()];
-    std::vector<deche2::Point> anchors;
     anchors.reserve(frames.size());
     for (const auto &frame:frames) {
         UIImage *sprite=makeSprite(frame);
-        if (!sprite) return NO;
+        if (!sprite) return nil;
         [images addObject:sprite];
         anchors.push_back({double(frame.anchor_x),double(frame.anchor_y)});
     }
+    return [images copy];
+}
+- (BOOL)loadPack:(deche2::DecodedTrialPack &)pack {
+    std::vector<deche2::Point> a,b;
+    NSArray<UIImage *> *idle=makeClip(pack.idle,a);
+    NSArray<UIImage *> *walk=makeClip(pack.walk,b);
+    if (!idle||!walk||![self loadGrid:std::move(pack.grid)]) return NO;
+    _poses[0]=idle;_anchors[0]=std::move(a);
+    _poses[1]=walk;_anchors[1]=std::move(b);
+    if (_squad) _squad->reset_animation();
+    return YES;
+}
+- (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking {
+    std::vector<deche2::Point> anchors;
+    NSArray<UIImage *> *images=makeClip(frames,anchors);
+    if (!images) return NO;
     const int slot=walking?1:0;
-    _poses[slot]=[images copy];
+    _poses[slot]=images;
     _anchors[slot]=std::move(anchors);
     if (_squad) _squad->reset_animation();
     [self setNeedsDisplay];
@@ -331,7 +349,11 @@ static UIImage *makeSprite(const SldFrame &frame) {
     UIButton *skirmish=[UIButton buttonWithType:UIButtonTypeSystem];
     [skirmish setTitle:@"Trận thử" forState:UIControlStateNormal];
     [skirmish addTarget:self action:@selector(openSkirmish) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *extra=[[UIStackView alloc] initWithArrangedSubviews:@[center,economy,skirmish]];
+    UIButton *pack=[UIButton buttonWithType:UIButtonTypeSystem];
+    [pack setTitle:@"Mở gói D2P" forState:UIControlStateNormal];
+    [pack addTarget:self action:@selector(openPack) forControlEvents:UIControlEventTouchUpInside];
+    pack.accessibilityIdentifier=@"movement-import-pack";
+    UIStackView *extra=[[UIStackView alloc] initWithArrangedSubviews:@[center,economy,skirmish,pack]];
     extra.distribution=UIStackViewDistributionFillEqually;
     UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[actions,extra,_status]];
     bar.axis=UILayoutConstraintAxisVertical;
@@ -351,6 +373,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
         [center.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [economy.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [skirmish.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [pack.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [_board.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_board.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_board.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
@@ -403,6 +426,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
 - (void)selectAllUnits { [_board selectAll]; }
 
 - (void)openMap { [self openFile:0]; }
+- (void)openPack { [self openFile:3]; }
 - (void)openSprite {
     UIAlertController *choice=[UIAlertController alertControllerWithTitle:@"Hình quân"
         message:@"Chọn tệp SLD của tư thế cần thay." preferredStyle:UIAlertControllerStyleAlert];
@@ -425,6 +449,29 @@ static UIImage *makeSprite(const SldFrame &frame) {
     (void)controller;
     NSURL *url=urls.firstObject;
     if (!url) return;
+    if (_pickMode==3) {
+        const auto request=++_spriteRequest;
+        _status.text=@"Đang đọc gói D2P…";
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+            @autoreleasepool {
+                const BOOL access=[url startAccessingSecurityScopedResource];
+                NSFileHandle *file=[NSFileHandle fileHandleForReadingFromURL:url error:nullptr];
+                NSData *data=[file readDataUpToLength:max_data_pack+1 error:nullptr];
+                [file closeFile];
+                if(access)[url stopAccessingSecurityScopedResource];
+                auto result=std::make_shared<std::optional<DecodedTrialPack>>(decode_trial_data_pack(
+                    static_cast<const std::uint8_t *>(data.bytes),data.length));
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (self->_spriteRequest!=request)return;
+                    if (*result && [self->_board loadPack:result->value()]) {
+                        self->_usingD2G=YES;
+                        self->_status.text=@"Đã mở địa hình và hình động cung mây";
+                    } else self->_status.text=@"Gói D2P không hợp lệ hoặc thiếu dữ liệu";
+                });
+            }
+        });
+        return;
+    }
     if (_pickMode) {
         const BOOL walking=_pickMode==2;
         const auto request=++_spriteRequest;
@@ -453,6 +500,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
         });
         return;
     }
+    ++_spriteRequest;
     const BOOL access=[url startAccessingSecurityScopedResource];
     NSFileHandle *file=[NSFileHandle fileHandleForReadingFromURL:url error:nullptr];
     NSData *bytes=[file readDataUpToLength:max_grid_bytes+1 error:nullptr];

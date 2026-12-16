@@ -180,7 +180,8 @@ chứa asset thương mại hay tệp cài đặt.
 
 Mục **Trận thử** dùng một bản đồ tổng hợp nhỏ: chạm quân xanh để chọn,
 chạm đất để đi, chạm quân đỏ để đánh hoặc dùng **Đánh gần**. Dân có thể
-thu lương, nộp nhà chính, rồi dùng 50 lương tạo một quân. AI thử nghiệm
+thu lương và nộp nhà chính. Khi xây xong nhà lính, dùng 50 lương tạo một quân.
+Quân ra ở ô trống cạnh nhà lính; nếu mọi lối ra bị chặn, lệnh đã trả phí vẫn chờ. AI thử nghiệm
 tấn công sau khoảng chuẩn bị; trận dừng khi một hoặc cả hai bên hết
 quân chiến đấu. **Chơi lại** tạo trạng thái mới. Không cần dữ liệu ngoài
 để chạy bản đồ mặc định. Nếu đã **Mở D2G**, mục **Trận thử** lấy mặt nạ
@@ -192,3 +193,13 @@ chiến dịch gốc đặt. Nếu không tìm được vùng đủ rộng, app 
 Đây là trận QA, không phải chế độ chiến dịch, đối kháng mạng hay luật
 Definitive Edition. Có thử đặt một nhà lính 2×2 cạnh dân, chặn ô và tính gỗ một lần.
 Chưa có cây công trình, va chạm đầy đủ, tầm xa hoặc cân bằng gốc.
+
+### Gói dữ liệu thử D2P1 (cục bộ)
+
+Gói D2P1 mở đồng thời một mặt nạ D2G1 và hai hình động cung mây x1 tại màn thử di chuyển; không đóng gói data DE vào IPA. Tạo gói từ các tệp đã có trên máy bằng:
+
+```sh
+node tools/make_movement_pack.cjs MAP.d2g u_arc_rattanarcher_idleA_x1.sld u_arc_rattanarcher_walkA_x1.sld MAP.d2p
+```
+
+Chép tệp D2P vào ứng dụng Tệp rồi dùng **Mở gói D2P**. Hai clip chỉ hiển thị ở màn di chuyển. **Trận thử** dùng địa hình đã mở với đơn vị và luật thử, không phải chiến dịch gốc. D2P1 không nhập toàn bộ thư mục DE, không thay thế các bộ lưu RAR, và không phải tệp phát hành. Không đưa các gói chứa tài nguyên game lên repo.

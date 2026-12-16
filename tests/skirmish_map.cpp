@@ -16,7 +16,25 @@ int main(){
     unsigned changes=0;
     for(std::size_t i=0;i<g.mask.size();++i)changes+=g.mask[i]!=terrain.mask[i];
     CHECK(changes==2);
-    CHECK(s->gather());s->tick(1800);CHECK(s->economy().state().food>=50);
+    // Run the same build→gather→recruit loop on a large imported terrain.
+    CHECK(s->train()==SkirmishTrial::Train::barracks_needed);
+    const auto worker=s->economy().worker().last_tile;
+    bool placed=false;
+    for(int y=worker.y-2;y<=worker.y+1 && !placed;++y)
+        for(int x=worker.x-2;x<=worker.x+1 && !placed;++x)
+            placed=s->place_barracks({x,y})==SkirmishTrial::Build::accepted;
+    CHECK(placed && s->train()==SkirmishTrial::Train::barracks_building);
+    s->tick(SkirmishTrial::barracks_time);
+    CHECK(s->gather());
+    for(int i=0;i<250 && s->economy().state().food<50;++i)s->tick();
+    CHECK(s->economy().state().food>=50);
+    CHECK(s->train()==SkirmishTrial::Train::accepted);
+    s->tick(SkirmishTrial::train_time+20);
+    CHECK(s->fighters().size()==4 && !s->training());
+    const auto b=s->barracks()->northwest,u=s->fighters().back().motion.state().last_tile;
+    const auto dx=std::max({b.x-u.x,u.x-b.x-1,0});
+    const auto dy=std::max({b.y-u.y,u.y-b.y-1,0});
+    CHECK(dx+dy==1);
 
     TerrainGrid water{70,50,std::vector<std::uint8_t>(70*50)};
     for(int y=24;y<28;y++)for(int x=32;x<37;x++)water.mask[std::size_t(y)*water.width+x]=1;

@@ -16,7 +16,7 @@ struct TrialUnitSpec {
 class SkirmishTrial {
 public:
     static constexpr unsigned troop_cost=50, train_time=55, strike_delay=24, max_units=12;
-    enum class Train { accepted, insufficient, busy, at_limit, ended };
+    enum class Train { accepted, insufficient, busy, at_limit, barracks_needed, barracks_building, ended };
     enum class Build { accepted, invalid_site, occupied, builder_needed, already_placed, insufficient, ended };
     static constexpr unsigned barracks_cost=175,barracks_time=144;
     struct Barracks { Tile northwest; unsigned remaining; };
@@ -90,6 +90,8 @@ public:
     Train train() {
         if(result_!=TrialResult::playing)return Train::ended;
         if(queued_)return Train::busy;
+        if(!barracks_)return Train::barracks_needed;
+        if(barracks_->remaining)return Train::barracks_building;
         if(units_.size()>=max_units)return Train::at_limit;
         if(!economy_.spend_food(troop_cost))return Train::insufficient;
         queued_=true;remaining_=train_time;
@@ -165,12 +167,14 @@ private:
     }
 
     void finish_train(){
-        for(auto d:adjacent){
-            const Tile t{economy_.town().x+d.x,economy_.town().y+d.y};
+        // A barracks occupies 2×2: try its eight cardinal perimeter tiles.
+        // Retain the paid order if every exit is blocked; retry on the next tick.
+        const auto [x,y]=barracks_->northwest;
+        const std::array<Tile,8> exits{{{x,y-1},{x+1,y-1},{x+2,y},{x+2,y+1},
+                                        {x+1,y+2},{x,y+2},{x-1,y+1},{x-1,y}}};
+        for(const auto t:exits){
             if(!passable(t)||occupied(t))continue;
-            const bool upgraded=barracks_&&!barracks_->remaining;
-            const unsigned hp=upgraded?30u:25u;
-            units_.push_back({UnitMotion(t),TrialSide::player,hp,hp,upgraded?8u:7u,0,std::nullopt,std::nullopt});
+            units_.push_back({UnitMotion(t),TrialSide::player,30,30,8,0,std::nullopt,std::nullopt});
             queued_=false;return;
         }
     }
