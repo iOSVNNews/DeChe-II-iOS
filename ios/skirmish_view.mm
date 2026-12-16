@@ -12,7 +12,7 @@ struct LayoutGrid {
     CGRect box(double i,double j)const{return CGRectMake(x+side*i,y+side*j,side,side);}
 };
 LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g,const BoardViewport &viewport) {
-    const Point size{bounds.width,bounds.height};
+    const deche2::Point size{bounds.width,bounds.height};
     const double side=viewport.cell(size,g);
     const auto corner=viewport.project({0,0},size,g);
     return {CGFloat(side),CGFloat(corner.x),CGFloat(corner.y)};
@@ -55,7 +55,7 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g,const BoardViewport &viewp
 - (void)pinched:(UIPinchGestureRecognizer *)gesture {
     if(!_match)return;
     const auto &g=_match->economy().terrain();
-    const Point size{self.bounds.size.width,self.bounds.size.height};
+    const deche2::Point size{self.bounds.size.width,self.bounds.size.height};
     const auto p=[gesture locationInView:self];
     const auto anchor=_viewport.unproject({p.x,p.y},size,g);
     if(anchor && std::isfinite(gesture.scale)&&gesture.scale>0) {
