@@ -76,6 +76,20 @@ public:
         return true;
     }
 
+    // Commit construction blocking only after all four cells are legal. The
+    // caller checks military orders too; civilian routes are owned here.
+    bool reserve_footprint(const std::array<Tile,4> &cells) {
+        for(std::size_t i=0;i<cells.size();++i) {
+            const auto tile=cells[i];
+            if(!passable(grid_,tile) || worker_.reserves(tile) ||
+               std::any_of(recruits_.begin(),recruits_.end(),[&](const auto &m){return m.reserves(tile);}))
+                return false;
+            for(std::size_t j=0;j<i;++j) if(same(cells[j],tile))return false;
+        }
+        for(auto tile:cells)grid_.mask[index(grid_,tile)]=0;
+        return true;
+    }
+
     Train order_train() {
         if(training_) return Train::already_queued;
         if(recruits_.size()+1>=population_limit) return Train::at_limit;

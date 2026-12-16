@@ -17,6 +17,9 @@ class SkirmishTrial {
 public:
     static constexpr unsigned troop_cost=50, train_time=55, strike_delay=24, max_units=12;
     enum class Train { accepted, insufficient, busy, at_limit, ended };
+    enum class Build { accepted, invalid_site, occupied, builder_needed, already_placed, insufficient, ended };
+    static constexpr unsigned barracks_cost=175,barracks_time=144;
+    struct Barracks { Tile northwest; unsigned remaining; };
     struct Fighter {
         UnitMotion motion;
         TrialSide side;
@@ -55,7 +58,34 @@ public:
         return unsigned(std::count_if(units_.begin(),units_.end(),[&](const auto &u){return u.hp && u.side==side;}));
     }
 
-    bool gather(){return result_==TrialResult::playing && economy_.order_gather()==EconomyTrial::Order::accepted;}
+    unsigned wood()const{return wood_;}
+    const std::optional<Barracks> &barracks()const{return barracks_;}
+
+    bool gather(){
+        return result_==TrialResult::playing && !(barracks_&&barracks_->remaining) &&
+               economy_.order_gather()==EconomyTrial::Order::accepted;
+    }
+
+    Build place_barracks(Tile site) {
+        if(result_!=TrialResult::playing)return Build::ended;
+        if(barracks_)return Build::already_placed;
+        if(wood_<barracks_cost)return Build::insufficient;
+        if(site.x<0 || site.y<0 || unsigned(site.x)>=grid().width-1 || unsigned(site.y)>=grid().height-1)
+            return Build::invalid_site;
+        const std::array<Tile,4> footprint{{site,{site.x+1,site.y},{site.x,site.y+1},{site.x+1,site.y+1}}};
+        for(auto tile:footprint){
+            if(!passable(tile))return Build::invalid_site;
+            for(const auto &u:units_)if(u.hp&&u.motion.reserves(tile))return Build::occupied;
+        }
+        const auto worker=economy_.worker();
+        if(worker.walking || economy_.state().work!=EconomyTrial::Work::idle ||
+           !std::any_of(footprint.begin(),footprint.end(),[&](Tile t){return dist(t,worker.last_tile)==1;}))
+            return Build::builder_needed;
+        if(!economy_.reserve_footprint(footprint))return Build::occupied;
+        wood_-=barracks_cost;
+        barracks_=Barracks{site,barracks_time};
+        return Build::accepted;
+    }
 
     Train train() {
         if(result_!=TrialResult::playing)return Train::ended;
@@ -138,7 +168,9 @@ private:
         for(auto d:adjacent){
             const Tile t{economy_.town().x+d.x,economy_.town().y+d.y};
             if(!passable(t)||occupied(t))continue;
-            units_.push_back({UnitMotion(t),TrialSide::player,25,25,7,0,std::nullopt,std::nullopt});
+            const bool upgraded=barracks_&&!barracks_->remaining;
+            const unsigned hp=upgraded?30u:25u;
+            units_.push_back({UnitMotion(t),TrialSide::player,hp,hp,upgraded?8u:7u,0,std::nullopt,std::nullopt});
             queued_=false;return;
         }
     }
@@ -156,6 +188,7 @@ private:
     void step(){
         if(elapsed_!=std::numeric_limits<unsigned>::max())++elapsed_;
         economy_.tick();
+        if(barracks_&&barracks_->remaining)--barracks_->remaining;
         if(queued_){if(remaining_)--remaining_;if(!remaining_)finish_train();}
         for(auto &u:units_) if(u.hp){u.motion.tick();if(u.cooldown)--u.cooldown;}
         std::array<unsigned,max_units> hit{};
@@ -190,6 +223,8 @@ private:
     EconomyTrial economy_;
     std::vector<Fighter> units_;
     unsigned ai_start_,elapsed_=0,remaining_=0;
+    unsigned wood_=barracks_cost;
+    std::optional<Barracks> barracks_;
     bool queued_=false;
     TrialResult result_=TrialResult::playing;
 };

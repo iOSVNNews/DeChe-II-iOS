@@ -182,8 +182,13 @@ Mục **Trận thử** dùng một bản đồ tổng hợp nhỏ: chạm quân 
 chạm đất để đi, chạm quân đỏ để đánh hoặc dùng **Đánh gần**. Dân có thể
 thu lương, nộp nhà chính, rồi dùng 50 lương tạo một quân. AI thử nghiệm
 tấn công sau khoảng chuẩn bị; trận dừng khi một hoặc cả hai bên hết
-quân chiến đấu. **Chơi lại** tạo trạng thái mới. Không cần dữ liệu ngoài.
+quân chiến đấu. **Chơi lại** tạo trạng thái mới. Không cần dữ liệu ngoài
+để chạy bản đồ mặc định. Nếu đã **Mở D2G**, mục **Trận thử** lấy mặt nạ
+địa hình đó, đặt quân và điểm tài nguyên mẫu trên vùng đất liên thông,
+và hỗ trợ kéo, zoom, **Về quân**. Không nạp quân hay mục tiêu do tác giả
+chiến dịch gốc đặt. Nếu không tìm được vùng đủ rộng, app báo thay vì
+âm thầm đổi sang bản đồ mẫu.
 
 Đây là trận QA, không phải chế độ chiến dịch, đối kháng mạng hay luật
-Definitive Edition. Chưa có công trình người chơi tự xây, va chạm đầy đủ,
-tầm xa hoặc cân bằng gốc.
+Definitive Edition. Có thử đặt một nhà lính 2×2 cạnh dân, chặn ô và tính gỗ một lần.
+Chưa có cây công trình, va chạm đầy đủ, tầm xa hoặc cân bằng gốc.

@@ -14,6 +14,7 @@ using namespace deche2;
 @interface DEBoard : UIView
 @property(nonatomic,copy) void (^report)(NSString *);
 - (BOOL)loadGrid:(TerrainGrid)grid;
+- (TerrainGrid)copyGrid;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
 - (void)selectAll;
@@ -61,6 +62,8 @@ using namespace deche2;
     [self setNeedsDisplay];
     return YES;
 }
+
+- (TerrainGrid)copyGrid { return _grid; }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -286,6 +289,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
     deche2::ActiveFrameClock _frameClock;
     NSInteger _pickMode;
     NSUInteger _spriteRequest;
+    BOOL _usingD2G;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -387,6 +391,10 @@ static UIImage *makeSprite(const SldFrame &frame) {
 
 - (void)openSkirmish {
     DESkirmish *sheet=[DESkirmish new];
+    if(_usingD2G && ![sheet useTerrain:[_board copyGrid]]) {
+        _status.text=@"D2G mở được để thử di chuyển nhưng thiếu vùng đất nối liền cho trận thử.";
+        return;
+    }
     sheet.modalPresentationStyle=UIModalPresentationFullScreen;
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -455,7 +463,8 @@ static UIImage *makeSprite(const SldFrame &frame) {
         _status.text=@"Tệp D2G không hợp lệ hoặc không có ô đi được";
         return;
     }
-    _status.text=@"Đã mở bản đồ · Chạm để đi";
+    _usingD2G=YES;
+    _status.text=@"Đã mở bản đồ · Chạm để đi hoặc bấm Trận thử";
 }
 @end
 

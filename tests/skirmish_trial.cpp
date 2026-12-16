@@ -41,6 +41,25 @@ int main(){
     CHECK(draw && draw->attack(0,1));
     draw->tick();CHECK(draw->result()==TrialResult::draw);
 
+    // Construction reserves all four cells and charges wood once, not on
+    // rejection, and never invalidates an existing route under a soldier.
+    auto build=SkirmishTrial::demo();
+    CHECK(build.place_barracks({10,7})==SkirmishTrial::Build::invalid_site);
+    CHECK(build.place_barracks({6,1})==SkirmishTrial::Build::builder_needed);
+    CHECK(build.wood()==175 && !build.barracks());
+    CHECK(build.move(0,{4,7}));
+    CHECK(build.place_barracks({3,6})==SkirmishTrial::Build::occupied);
+    CHECK(build.wood()==175 && !build.barracks());
+    build=SkirmishTrial::demo();
+    CHECK(build.place_barracks({3,6})==SkirmishTrial::Build::accepted);
+    CHECK(build.wood()==0 && build.barracks()->remaining==SkirmishTrial::barracks_time);
+    CHECK(!build.gather() && !build.move(0,{4,7}));
+    CHECK(build.place_barracks({3,6})==SkirmishTrial::Build::already_placed);
+    build.tick(SkirmishTrial::barracks_time-1);
+    CHECK(build.barracks()->remaining==1);
+    build.tick();
+    CHECK(build.barracks()->remaining==0 && build.gather());
+
     // Suspended clock cannot let an unattended test match advance.
     auto paused=SkirmishTrial::demo();
     ActiveFrameClock clock;

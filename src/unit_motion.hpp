@@ -57,6 +57,11 @@ public:
 
     Tile target() const {return path_.back();}
 
+    bool reserves(Tile tile) const {
+        return std::any_of(path_.begin()+static_cast<std::ptrdiff_t>(index_),path_.end(),
+            [=](Tile p){return p.x==tile.x && p.y==tile.y;});
+    }
+
     UnitState state() const {
         const auto next=walking() ? path_[index_+1] : last_;
         const auto p=[](int a,int b,unsigned phase) {

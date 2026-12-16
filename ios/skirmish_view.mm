@@ -2,6 +2,8 @@
 #import <QuartzCore/QuartzCore.h>
 #include "skirmish_trial.hpp"
 #include "active_frame_clock.hpp"
+#include "skirmish_map.hpp"
+#include "board_viewport.hpp"
 
 using namespace deche2;
 namespace {
@@ -9,9 +11,11 @@ struct LayoutGrid {
     CGFloat side=0,x=0,y=0;
     CGRect box(double i,double j)const{return CGRectMake(x+side*i,y+side*j,side,side);}
 };
-LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
-    const CGFloat s=std::max(CGFloat(0),std::min((bounds.width-16)/g.width,(bounds.height-16)/g.height));
-    return {s,(bounds.width-g.width*s)/2,(bounds.height-g.height*s)/2};
+LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g,const BoardViewport &viewport) {
+    const Point size{bounds.width,bounds.height};
+    const double side=viewport.cell(size,g);
+    const auto corner=viewport.project({0,0},size,g);
+    return {CGFloat(side),CGFloat(corner.x),CGFloat(corner.y)};
 }
 }
 
@@ -19,33 +23,66 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
 @property(nonatomic,assign) const SkirmishTrial *match;
 @property(nonatomic,assign) NSInteger selectedUnit;
 @property(nonatomic,copy) void (^onTileTap)(int,int);
+- (void)focusOn:(UnitState)unit;
 @end
 
-@implementation DESkirmishBoard
+@implementation DESkirmishBoard { BoardViewport _viewport; }
 - (instancetype)initWithFrame:(CGRect)r {
     if((self=[super initWithFrame:r])) {
         self.backgroundColor=[UIColor colorWithRed:.06 green:.09 blue:.11 alpha:1];
         self.contentMode=UIViewContentModeRedraw;
         _selectedUnit=-1;
         [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+        [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panned:)]];
+        [self addGestureRecognizer:[[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinched:)]];
     }
     return self;
 }
 - (void)tapped:(UITapGestureRecognizer *)gesture {
     if(!_match || !_onTileTap)return;
     const auto &g=_match->economy().terrain();
-    const auto layout=fitGrid(self.bounds.size,g);
-    if(layout.side<=0)return;
     const auto p=[gesture locationInView:self];
-    const int x=int(std::floor((p.x-layout.x)/layout.side)),y=int(std::floor((p.y-layout.y)/layout.side));
-    if(x>=0 && y>=0 && unsigned(x)<g.width && unsigned(y)<g.height)_onTileTap(x,y);
+    const auto t=_viewport.tile_at({p.x,p.y},{self.bounds.size.width,self.bounds.size.height},g);
+    if(t)_onTileTap(t->x,t->y);
+}
+- (void)panned:(UIPanGestureRecognizer *)gesture {
+    if(!_match)return;
+    const auto p=[gesture translationInView:self];
+    _viewport.pan({p.x,p.y},{self.bounds.size.width,self.bounds.size.height},_match->economy().terrain());
+    [gesture setTranslation:CGPointZero inView:self];
+    [self setNeedsDisplay];
+}
+- (void)pinched:(UIPinchGestureRecognizer *)gesture {
+    if(!_match)return;
+    const auto &g=_match->economy().terrain();
+    const Point size{self.bounds.size.width,self.bounds.size.height};
+    const auto p=[gesture locationInView:self];
+    const auto anchor=_viewport.unproject({p.x,p.y},size,g);
+    if(anchor && std::isfinite(gesture.scale)&&gesture.scale>0) {
+        _viewport.scale=std::clamp(_viewport.scale*gesture.scale,.5,2.3);
+        const auto c=_viewport.project(*anchor,size,g);
+        _viewport.pan({p.x-c.x,p.y-c.y},size,g);
+        [self setNeedsDisplay];
+    }
+    gesture.scale=1;
+}
+- (void)focusOn:(UnitState)unit {
+    if(!_match)return;
+    _viewport.center({double(unit.fixed.x)/UnitMotion::ticks_per_tile+.5,
+                      double(unit.fixed.y)/UnitMotion::ticks_per_tile+.5},_match->economy().terrain());
+    [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)dirty {
     (void)dirty;if(!_match)return;
     CGContextRef context=UIGraphicsGetCurrentContext();if(!context)return;
-    const auto &eco=_match->economy();const auto &g=eco.terrain();const auto l=fitGrid(self.bounds.size,g);
+    const auto &eco=_match->economy();const auto &g=eco.terrain();const auto l=fitGrid(self.bounds.size,g,_viewport);
     if(l.side<2)return;
-    for(unsigned y=0;y<g.height;++y)for(unsigned x=0;x<g.width;++x){
+    const auto dims=self.bounds.size;
+    const unsigned xa=unsigned(std::clamp(std::floor(-l.x/l.side),0.,double(g.width)));
+    const unsigned ya=unsigned(std::clamp(std::floor(-l.y/l.side),0.,double(g.height)));
+    const unsigned xb=unsigned(std::clamp(std::ceil((dims.width-l.x)/l.side),0.,double(g.width)));
+    const unsigned yb=unsigned(std::clamp(std::ceil((dims.height-l.y)/l.side),0.,double(g.height)));
+    for(unsigned y=ya;y<yb;++y)for(unsigned x=xa;x<xb;++x){
         if(g.mask[std::size_t(y)*g.width+x])CGContextSetRGBFillColor(context,.19,.27,.25,1);
         else CGContextSetRGBFillColor(context,.12,.20,.32,1);
         CGContextFillRect(context,CGRectInset(l.box(x,y),.5,.5));
@@ -59,6 +96,20 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
                                                double(s.fixed.y)/UnitMotion::ticks_per_tile);};
     CGContextSetRGBFillColor(context,.92,.80,.43,1);
     CGContextFillEllipseInRect(context,CGRectInset(actorBox(eco.worker()),l.side*.25,l.side*.25));
+    if(const auto &building=_match->barracks()) {
+        const auto t=building->northwest;
+        auto base=l.box(t.x,t.y);
+        base.size.width=l.side*2;base.size.height=l.side*2;
+        const auto body=CGRectInset(base,l.side*.15,l.side*.15);
+        const bool ready=building->remaining==0;
+        CGContextSetRGBFillColor(context,ready?.35:.39,ready?.62:.37,ready?.76:.27,1);
+        CGContextFillRect(context,body);
+        if(!ready){
+            const CGFloat complete=1-CGFloat(building->remaining)/SkirmishTrial::barracks_time;
+            CGContextSetRGBFillColor(context,.99,.82,.44,1);
+            CGContextFillRect(context,CGRectMake(body.origin.x,CGRectGetMaxY(body)-4,body.size.width*complete,3));
+        }
+    }
     const auto &actors=_match->fighters();
     for(std::size_t i=0;i<actors.size();++i) {
         const auto &u=actors[i];if(!u.hp)continue;
@@ -81,12 +132,19 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
 @end
 
 @implementation DESkirmish {
-    std::optional<SkirmishTrial> _match;
+    std::optional<SkirmishTrial> _match,_initial;
     DESkirmishBoard *_gridView;
     CADisplayLink *_link;
     ActiveFrameClock _frameClock;
     UILabel *_overview,*_hint;
     std::size_t _selected;
+    BOOL _placing;
+}
+- (BOOL)useTerrain:(TerrainGrid)terrain {
+    auto setup=skirmish_on_mask(std::move(terrain));
+    if(!setup)return NO;
+    _initial=std::move(setup);
+    return YES;
 }
 - (UIButton *)button:(NSString *)title action:(SEL)selector {
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
@@ -109,11 +167,13 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
     UIButton *g=[self button:@"Thu lương" action:@selector(gather)];
     UIButton *t=[self button:@"Tạo quân" action:@selector(train)];
     UIButton *a=[self button:@"Đánh gần" action:@selector(attackNearest)];
-    UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[g,t,a]];
+    UIButton *b=[self button:@"Xây nhà" action:@selector(buildMode)];
+    UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[g,t,a,b]];
     actions.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *nav=[[UIStackView alloc] initWithArrangedSubviews:@[exit,reset]];
+    UIButton *center=[self button:@"Về quân" action:@selector(centerActor)];
+    UIStackView *nav=[[UIStackView alloc] initWithArrangedSubviews:@[exit,reset,center]];
     nav.distribution=UIStackViewDistributionFillEqually;
-    UILabel *name=[self label:UIFontTextStyleTitle2];name.text=@"Trận thử ngoại tuyến";
+    UILabel *name=[self label:UIFontTextStyleTitle2];name.text=_initial?@"Trận thử · bản đồ đã nhập":@"Trận thử ngoại tuyến";
     UIStackView *bar=[[UIStackView alloc]initWithArrangedSubviews:@[nav,name,_overview,actions,_hint]];
     bar.spacing=4;bar.axis=UILayoutConstraintAxisVertical;bar.translatesAutoresizingMaskIntoConstraints=NO;
     _gridView=[[DESkirmishBoard alloc] initWithFrame:CGRectZero];
@@ -142,10 +202,17 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
     [_link invalidate];_link=nil;_frameClock.reset();[super viewWillDisappear:animated];
 }
 - (void)resetMatch {
-    _gridView.match=nullptr;_match=SkirmishTrial::demo();_gridView.match=&*_match;
-    _selected=0;_frameClock.reset();
-    _hint.text=@"Chạm quân xanh để chọn, đất để đi, quân đỏ để đánh. Bản đồ và chỉ số giả lập.";
+    _gridView.match=nullptr;_match=_initial?*_initial:SkirmishTrial::demo();_gridView.match=&*_match;
+    _selected=0;_placing=NO;_frameClock.reset();
+    _hint.text=_initial?@"Địa hình từ D2G, quân và luật trận là mẫu. Kéo để xem map."
+                       :@"Chạm quân xanh để chọn, đất để đi, quân đỏ để đánh. Bản đồ và chỉ số giả lập.";
+    [_gridView focusOn:_match->fighters().front().motion.state()];
     [self refresh];
+}
+- (void)centerActor {
+    [self selectLive];
+    const auto &u=_match->fighters();
+    if(_selected<u.size())[_gridView focusOn:u[_selected].motion.state()];
 }
 - (void)closeMatch { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)gather {
@@ -183,8 +250,25 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
     if(best)_hint.text=_match->attack(_selected,*best)?@"Đã ra lệnh tấn công.":@"Không đến được quân địch.";
     [self refresh];
 }
+- (void)buildMode {
+    if(_match->result()!=TrialResult::playing)return;
+    _placing=!_placing;
+    _hint.text=_placing?@"Chạm góc trên trái khu 2×2 ở cạnh dân. Cần 175 gỗ.":@"Đã bỏ chế độ xây.";
+}
 - (void)orderTileX:(int)x y:(int)y {
     if(_match->result()!=TrialResult::playing)return;
+    if(_placing){
+        switch(_match->place_barracks({x,y})){
+            case SkirmishTrial::Build::accepted:_placing=NO;_hint.text=@"Đã đặt móng và trừ 175 gỗ.";break;
+            case SkirmishTrial::Build::invalid_site:_hint.text=@"Cần 4 ô đất trống trong bản đồ.";break;
+            case SkirmishTrial::Build::occupied:_hint.text=@"Có quân hoặc đường đi qua khu đất.";break;
+            case SkirmishTrial::Build::builder_needed:_hint.text=@"Cần dân đang đứng cạnh khu đất.";break;
+            case SkirmishTrial::Build::already_placed:_placing=NO;_hint.text=@"Bản thử chỉ đặt một nhà lính.";break;
+            case SkirmishTrial::Build::insufficient:_placing=NO;_hint.text=@"Chưa đủ gỗ.";break;
+            case SkirmishTrial::Build::ended:_placing=NO;break;
+        }
+        [self refresh];return;
+    }
     [self selectLive];const auto &u=_match->fighters();
     std::optional<std::size_t> foe;
     for(std::size_t i=0;i<u.size();++i)if(u[i].hp){
@@ -216,8 +300,8 @@ LayoutGrid fitGrid(CGSize bounds,const TerrainGrid &g) {
     }
     NSString *train=_match->blocked_spawn()?@" · Chờ chỗ trống":_match->training()?@" · Đang tạo quân":@"";
     const auto s=_match->economy().state();
-    NSString *next=[NSString stringWithFormat:@"%@ · Lương %u · Quân %u/%u%@",
-       result,s.food,_match->living(TrialSide::player),_match->living(TrialSide::rival),train];
+    NSString *next=[NSString stringWithFormat:@"%@ · Lương %u · Gỗ %u · Quân %u/%u%@",
+       result,s.food,_match->wood(),_match->living(TrialSide::player),_match->living(TrialSide::rival),train];
     if(![next isEqualToString:_overview.text])_overview.text=next;
     [_gridView setNeedsDisplay];
 }
