@@ -1,6 +1,9 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "economy_view.h"
+#import "skirmish_view.h"
+#include "active_frame_clock.hpp"
 #include "squad.hpp"
 #include "rattan_directions.hpp"
 #include "sld_decode.hpp"
@@ -14,6 +17,7 @@ using namespace deche2;
 - (void)advance:(unsigned)ticks;
 - (void)halt;
 - (void)selectAll;
+- (void)centerOnUnit;
 - (BOOL)setClip:(const std::vector<SldFrame> &)frames walking:(BOOL)walking;
 - (void)animate:(double)dt;
 @end
@@ -116,6 +120,11 @@ using namespace deche2;
     if (!_squad) return;
     _squad->select_all();
     [self selectionChanged];
+}
+
+- (void)centerOnUnit {
+    if(_squad && recenter_squad(_camera,*_squad,{self.bounds.size.width,self.bounds.size.height}))
+        [self setNeedsDisplay];
 }
 
 - (void)pan:(UIPanGestureRecognizer *)sender {
@@ -274,7 +283,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
     DEBoard *_board;
     UILabel *_status;
     CADisplayLink *_clock;
-    CFTimeInterval _last,_carry;
+    deche2::ActiveFrameClock _frameClock;
     NSInteger _pickMode;
     NSUInteger _spriteRequest;
 }
@@ -309,7 +318,18 @@ static UIImage *makeSprite(const SldFrame &frame) {
     [all addTarget:self action:@selector(selectAllUnits) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[open,sprite,all,stop]];
     actions.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[actions,_status]];
+    UIButton *center=[UIButton buttonWithType:UIButtonTypeSystem];
+    [center setTitle:@"Về quân" forState:UIControlStateNormal];
+    [center addTarget:self action:@selector(centerUnit) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *economy=[UIButton buttonWithType:UIButtonTypeSystem];
+    [economy setTitle:@"Thử kinh tế" forState:UIControlStateNormal];
+    [economy addTarget:self action:@selector(openEconomy) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *skirmish=[UIButton buttonWithType:UIButtonTypeSystem];
+    [skirmish setTitle:@"Trận thử" forState:UIControlStateNormal];
+    [skirmish addTarget:self action:@selector(openSkirmish) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *extra=[[UIStackView alloc] initWithArrangedSubviews:@[center,economy,skirmish]];
+    extra.distribution=UIStackViewDistributionFillEqually;
+    UIStackView *bar=[[UIStackView alloc] initWithArrangedSubviews:@[actions,extra,_status]];
     bar.axis=UILayoutConstraintAxisVertical;
     bar.spacing=4;
     bar.alignment=UIStackViewAlignmentFill;
@@ -324,6 +344,9 @@ static UIImage *makeSprite(const SldFrame &frame) {
         [sprite.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [stop.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [all.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [center.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [economy.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [skirmish.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [_board.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_board.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_board.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
@@ -337,7 +360,7 @@ static UIImage *makeSprite(const SldFrame &frame) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if (!_clock) {
-        _last=0; _carry=0;
+        _frameClock.reset();
         _clock=[CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)];
         [_clock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     }
@@ -350,15 +373,22 @@ static UIImage *makeSprite(const SldFrame &frame) {
 }
 
 - (void)frame:(CADisplayLink *)link {
-    if (_last>0) {
-        const double dt=std::clamp(link.timestamp-_last,0.,.1);
-        _carry+=dt*48;
-        const auto ticks=static_cast<unsigned>(_carry);
-        _carry-=ticks;
-        [_board advance:ticks];
-        [_board animate:dt];
-    }
-    _last=link.timestamp;
+    const auto tick=_frameClock.sample(link.timestamp,UIApplication.sharedApplication.applicationState==UIApplicationStateActive);
+    if(tick.ticks)[_board advance:tick.ticks];
+    if(tick.elapsed>0)[_board animate:tick.elapsed];
+}
+
+- (void)centerUnit { [_board centerOnUnit]; }
+- (void)openEconomy {
+    DEEconomy *sheet=[DEEconomy new];
+    sheet.modalPresentationStyle=UIModalPresentationFullScreen;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)openSkirmish {
+    DESkirmish *sheet=[DESkirmish new];
+    sheet.modalPresentationStyle=UIModalPresentationFullScreen;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)stopUnit { [_board halt]; }

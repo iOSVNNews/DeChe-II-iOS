@@ -106,6 +106,19 @@ inline std::optional<Point> unit_screen_point(const IsoCamera &cam,const SquadUn
     auto p=u.movement.state().fixed;
     return cam.project(double(p.x)/UnitMotion::ticks_per_tile+.5,double(p.y)/UnitMotion::ticks_per_tile+.5);
 }
+inline bool recenter_squad(IsoCamera &cam,const Squad &s,Point viewport) {
+    if (!cam.valid() || !std::isfinite(viewport.x) || !std::isfinite(viewport.y) ||
+        viewport.x<=0 || viewport.y<=0 || s.units().empty()) return false;
+    const auto &units=s.units();
+    auto it=std::find_if(units.begin(),units.end(),[](const auto &u){return u.selected;});
+    if(it==units.end()) it=units.begin();
+    const auto p=unit_screen_point(cam,*it);
+    if(!p)return false;
+    const double x=cam.origin.x+(viewport.x/2-p->x),y=cam.origin.y+(viewport.y/2-p->y);
+    if(!std::isfinite(x)||!std::isfinite(y))return false;
+    cam.origin={x,y};
+    return true;
+}
 inline std::optional<std::size_t> unit_at(const Squad &squad,const IsoCamera &cam,Point touch) {
     if (!cam.valid() || !std::isfinite(touch.x) || !std::isfinite(touch.y)) return std::nullopt;
     const double radius=std::clamp(15*std::sqrt(cam.zoom),12.,28.);

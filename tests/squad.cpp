@@ -33,6 +33,26 @@ int main() {
     }
     check(slots.size()==5,"each successful unit holds a distinct slot");
     s->advance(4);s->animate(.05);
+    // A panned-away map can recover the active mid-tile point, without changing zoom or order.
+    auto huge=TerrainGrid{240,240,std::vector<std::uint8_t>(240*240,1)};
+    auto squad=Squad::create(huge,5);
+    check(squad && squad->select(2,false),"large-map selected unit");
+    check(squad->issue(huge,{140,126}).accepted==1,"one active large-map order");
+    squad->advance(7);
+    const auto old=squad->units()[2].movement.state();
+    const auto oldTarget=squad->units()[2].movement.target();
+    IsoCamera far{{-19000,12000},18,9,.45};
+    check(!recenter_squad(far,*squad,{0,300}),"reject empty viewport");
+    check(recenter_squad(far,*squad,{390,640}),"center selected while moving");
+    auto centered=unit_screen_point(far,squad->units()[2]);
+    check(centered && std::abs(centered->x-195)<1e-7 && std::abs(centered->y-320)<1e-7 &&
+          far.zoom==.45 && squad->units()[2].movement.state().fixed.x==old.fixed.x &&
+          squad->units()[2].movement.state().fixed.y==old.fixed.y &&
+          same_tile(oldTarget,squad->units()[2].movement.target()),"recenter preserves exact mid-tile position, zoom and order");
+    check(squad->select(2,true) && recenter_squad(far,*squad,{390,640}),"fallback to a unit with empty selection");
+    centered=unit_screen_point(far,squad->units().front());
+    check(centered && std::abs(centered->x-195)<1e-7 && std::abs(centered->y-320)<1e-7,"fallback recovers first unit");
+
     check(s->units().front().animation.walking(),"unit owns its walking state");
     check(s->select(0,false),"reselect single member");
     const auto other=s->units()[1].movement.target();

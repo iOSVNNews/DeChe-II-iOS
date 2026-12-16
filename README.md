@@ -1,8 +1,9 @@
-# Đế Chế II trên iOS — bước kiểm tra dữ liệu
+# Đế Chế II trên iOS — bản thử kỹ thuật
 
-Mục tiêu là Definitive Edition. Đây là thư viện C++ và công cụ đọc
-thư mục game có sẵn, không phải game chạy được hay IPA. Không kèm
-dữ liệu Microsoft, không mở ISO và không chạy chương trình từ thư mục game.
+Mục tiêu là Definitive Edition. Repo có bộ đọc dữ liệu C++ và mã nguồn
+màn thử iPhone/iPad, chưa phải bản game chơi được một trận hoàn chỉnh.
+Không kèm dữ liệu Microsoft, không mở ISO và không chạy chương trình
+từ thư mục game.
 
 ```sh
 cmake -S . -B build
@@ -22,8 +23,9 @@ Tham khảo:
 - [Dấu nhận biết HD](https://github.com/SFTtech/openage/blob/master/cfg/converter/games/hd/version_hashes.toml) và [The Conquerors](https://github.com/SFTtech/openage/blob/master/cfg/converter/games/aoc/version_hashes.toml)
 - [genieutils-py: phiên bản cấu trúc DAT của DE](https://github.com/SiegeEngineers/genieutils-py)
 
-Mốc kế tiếp: kiểm bằng thư mục cài DE chính thức, đọc quân/dân tộc/công nghệ,
-rồi kiểm chứng một bản đồ và một đơn vị tương tác trên iOS trước khi build IPA.
+Mốc kế tiếp: đưa cơ chế thử vào một trận offline, nối trạng thái công trình,
+va chạm và luật thắng/thua. Kiểm tra IPA ký thật trên iPhone trước khi
+khẳng định trải nghiệm trên thiết bị.
 
 ## Chia gói dữ liệu để chuyển riêng
 
@@ -158,3 +160,30 @@ giữ 15 mẫu mỗi tư thế và neo của từng khung; các quân dùng chun
 Thứ tự góc theo [RTS Museum](https://www.rtsmuseum.com/docs/en/aoe2-formats);
 chưa đối chiếu chuyển động trực tiếp trong game PC. Tệp SLD khác chỉ thử
 khung đầu. Chưa tính độ cao hoặc mô phỏng một trận đấu.
+
+## Thử kinh tế (mã nguồn QA)
+
+Bản thử iOS có mục **Thử kinh tế** trên một bản đồ giả lập, không cần
+data game: dân tới bụi quả, mang lương về nhà chính và dùng lương để
+tạo dân. Chỉ cộng lương khi nộp; chỉ trừ phí một lần khi nhận lệnh tạo
+dân. Nếu lối ra bị chặn, hàng đợi giữ nguyên thay vì tạo dân chồng ô.
+Đây là số liệu thử nghiệm, không phải bảng cân bằng Definitive Edition.
+Nút **Về quân** trên bản đồ lấy đúng vị trí hiện tại của quân đã chọn,
+giữ mức zoom và không thay đổi lệnh. Khoảng thời gian ứng dụng ở nền
+không được tính bù vào bước mô phỏng.
+
+Các tập WinRAR dùng để lưu/chuyển data PC không phải định dạng nhập của
+bản thử iOS. Các bộ chọn D2G/SLD vẫn dùng tệp QA riêng. Repo này không
+chứa asset thương mại hay tệp cài đặt.
+
+## Trận thử ngoại tuyến
+
+Mục **Trận thử** dùng một bản đồ tổng hợp nhỏ: chạm quân xanh để chọn,
+chạm đất để đi, chạm quân đỏ để đánh hoặc dùng **Đánh gần**. Dân có thể
+thu lương, nộp nhà chính, rồi dùng 50 lương tạo một quân. AI thử nghiệm
+tấn công sau khoảng chuẩn bị; trận dừng khi một hoặc cả hai bên hết
+quân chiến đấu. **Chơi lại** tạo trạng thái mới. Không cần dữ liệu ngoài.
+
+Đây là trận QA, không phải chế độ chiến dịch, đối kháng mạng hay luật
+Definitive Edition. Chưa có công trình người chơi tự xây, va chạm đầy đủ,
+tầm xa hoặc cân bằng gốc.

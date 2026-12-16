@@ -7,7 +7,7 @@ find_library(UIKIT UIKit REQUIRED)
 find_library(QUARTZCORE QuartzCore REQUIRED)
 find_library(COREGRAPHICS CoreGraphics REQUIRED)
 find_library(UNIFORMTYPES UniformTypeIdentifiers REQUIRED)
-add_executable(DeCheIIMovement MACOSX_BUNDLE main.mm ../src/sld_decode.cpp)
+add_executable(DeCheIIMovement MACOSX_BUNDLE main.mm economy_view.mm skirmish_view.mm ../src/sld_decode.cpp)
 set_target_properties(DeCheIIMovement PROPERTIES
   CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES
   OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
